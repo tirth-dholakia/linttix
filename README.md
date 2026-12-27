@@ -32,6 +32,12 @@ libproot.so ──-0 --link2symlink──▶ files/rootfs/debian  ──▶ star
 | Session service | `service/LinuxSessionService.kt` | Keeps the session alive in the foreground; streams its output. |
 | X server | `xlorie/` | Termux:X11 running in the app process; see its README. |
 
+## Install
+
+Download the APK from the
+[releases page](https://github.com/tirth-dholakia/linttix/releases), open it on
+the phone and allow installing from that source.
+
 ## Distributions
 
 Debian, Ubuntu 24.04, Arch, Alpine and Fedora can be installed side by side,
@@ -51,6 +57,7 @@ scripts/build-native-deps.sh        # once: PRoot, its loader and BusyBox for ar
 scripts/build-xlorie-deps.sh        # once: Termux:X11 sources for libXlorie.so
 ./gradlew :app:assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :app:testDebugUnitTest    # pure-logic unit tests
+./gradlew :app:assembleRelease      # signed if ~/.linttix-signing/keystore.properties exists
 ```
 
 The app builds without the prebuilt PRoot executables, but it cannot do
