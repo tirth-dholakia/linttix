@@ -67,4 +67,7 @@
     <string name="vnc_idle">The desktop is not running.</string>
     <string name="vnc_open_viewer">Open in VNC viewer</string>
     <string name="vnc_no_viewer">No app installed can open VNC links.</string>
+    <string name="display_scale">Zoom %1$d%%</string>
+    <string name="storage_allow">Allow access to phone files</string>
+    <string name="storage_granted">Phone files are in /sdcard and the Phone folder. Restart the desktop if it was already running.</string>
 </resources>

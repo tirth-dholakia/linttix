@@ -1,5 +1,11 @@
 package `in`.vittix.linttix.ui
 
+import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,10 +37,12 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -42,9 +50,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.vittix.linttix.R
 import `in`.vittix.linttix.core.DesktopBackend
+import `in`.vittix.linttix.core.PhoneStorage
 import `in`.vittix.linttix.core.SetupProblem
 import `in`.vittix.linttix.core.SetupProgress
 import `in`.vittix.linttix.core.SetupStage
@@ -126,6 +136,7 @@ fun SetupWizardScreen(
                     }
                     OutlinedButton(onClick = onOpenTerminal) { Text(stringResource(R.string.open_terminal)) }
                     TextButton(onClick = viewModel::startBootstrap) { Text(stringResource(R.string.setup_repair)) }
+                    StorageAccess()
                 }
 
                 SetupStep.FAILED -> {
@@ -141,6 +152,33 @@ fun SetupWizardScreen(
                 }
             }
         }
+    }
+}
+
+/** Offers to show the phone's files inside Debian. */
+@Composable
+private fun StorageAccess() {
+    val context = LocalContext.current
+    var granted by remember { mutableStateOf(PhoneStorage.hasAccess(context)) }
+    // Android 11 and newer grant this on a settings page, so look again on the way back.
+    LifecycleResumeEffect(Unit) {
+        granted = PhoneStorage.hasAccess(context)
+        onPauseOrDispose {}
+    }
+    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
+    if (granted) {
+        Text(stringResource(R.string.storage_granted), style = MaterialTheme.typography.bodyMedium)
+    } else {
+        OutlinedButton(
+            onClick = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    val app = Uri.fromParts("package", context.packageName, null)
+                    context.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, app))
+                } else {
+                    request.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                }
+            },
+        ) { Text(stringResource(R.string.storage_allow)) }
     }
 }
 

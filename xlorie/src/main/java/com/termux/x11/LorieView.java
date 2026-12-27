@@ -72,6 +72,7 @@ public class LorieView extends FrameLayout implements InputStub {
     private byte[] clipboardOffer;
 
     private int screenWidth = 0, screenHeight = 0;
+    private int displayScale = 100;
     private final Rect viewport = new Rect();
     private final Rect inputViewport = new Rect();
     private float inputSourceLeft = 0.f, inputSourceTop = 0.f;
@@ -235,16 +236,25 @@ public class LorieView extends FrameLayout implements InputStub {
         updateViewport();
     }
 
+    /** Makes everything on the X screen {@code percent} as large, by giving it fewer pixels. */
+    public void setDisplayScale(int percent) {
+        if (percent == displayScale || percent < 100)
+            return;
+        displayScale = percent;
+        updateViewport();
+    }
+
     private void updateViewport() {
         int width = getMeasuredWidth(), height = getMeasuredHeight();
         if (width <= 0 || height <= 0)
             return;
 
         // The X screen follows the view; libxcvt rounds mode widths down to a multiple of 8.
-        screenWidth = Math.max(8, width - width % 8);
-        if (screenWidth == 1360 && height == 768)
+        int scaledWidth = width * 100 / displayScale;
+        screenWidth = Math.max(8, scaledWidth - scaledWidth % 8);
+        screenHeight = Math.max(8, height * 100 / displayScale);
+        if (screenWidth == 1360 && screenHeight == 768)
             screenWidth = 1366;
-        screenHeight = height;
 
         int drawW = width, drawH = height;
         if (drawW > drawH * screenWidth / screenHeight)

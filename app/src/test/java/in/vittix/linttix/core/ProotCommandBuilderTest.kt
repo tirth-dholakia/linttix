@@ -119,6 +119,15 @@ class ProotCommandBuilderTest {
     }
 
     @Test
+    fun `phone storage is bound only when given`() {
+        val (builder, rootfs, _) = builderWithBinaries()
+        assertFalse(builder.build(rootfs, listOf("true")).args.any { it.endsWith(":/sdcard") })
+        val storage = temporaryFolder.newFolder("storage")
+        val args = builder.build(rootfs, listOf("true"), storageDir = storage).args
+        assertTrue(args.contains("${storage.absolutePath}:/sdcard"))
+    }
+
+    @Test
     fun `an existing resolv conf is left alone`() {
         val (builder, rootfs, _) = builderWithBinaries()
         File(rootfs, "etc").mkdirs()

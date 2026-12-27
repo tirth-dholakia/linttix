@@ -82,6 +82,19 @@ notification, or on the terminal screen, ends it.
   with no password, reachable only from the phone itself. The desktop screen
   hands that address to whichever VNC viewer is installed.
 
+### On the desktop
+
+* **Zoom** in the toolbar sets how large XFCE is drawn (100% to 250%).
+* Two toolbar rows carry the modifiers, navigation, function and symbol keys
+  a phone keyboard lacks.
+* **Sound:** PulseAudio in the rootfs serves its output on
+  `127.0.0.1:4718`, and the app plays it. That port has no password, so other
+  apps on the phone could listen to what Linux is playing. Desktops set up by
+  an older build need **Repair desktop** once.
+* **Phone files:** allow access on the setup screen to get them at `/sdcard`
+  and in the `Phone` folder. Everything in the rootfs can then read and
+  change them.
+
 ## Android limits worth knowing
 
 **Phantom process killer (Android 12+).** The OS kills an app's child

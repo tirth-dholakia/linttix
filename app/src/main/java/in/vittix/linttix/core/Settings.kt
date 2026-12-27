@@ -30,7 +30,18 @@ class Settings(context: Context) {
         prefs.edit().putBoolean(KEY_LEGACY_DRAWING, enabled).apply()
     }
 
-    private companion object {
+    /** How large the X11 desktop is drawn, in percent; one of [DISPLAY_SCALES]. */
+    fun readDisplayScale(): Int = prefs.getInt(KEY_DISPLAY_SCALE, DEFAULT_DISPLAY_SCALE)
+
+    fun setDisplayScale(percent: Int) {
+        prefs.edit().putInt(KEY_DISPLAY_SCALE, percent).apply()
+    }
+
+    companion object {
+        val DISPLAY_SCALES = listOf(100, 125, 150, 200, 250)
+        private const val DEFAULT_DISPLAY_SCALE = 150
+        private const val KEY_DISPLAY_SCALE = "x11_display_scale"
+
         const val PREFS_NAME = "linttix"
         const val KEY_BACKEND = "desktop_backend"
         const val KEY_LEGACY_DRAWING = "x11_legacy_drawing"

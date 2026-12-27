@@ -62,6 +62,21 @@ import kotlinx.coroutines.launch
 /** A key on the desktop toolbar, sent as a press and a release of a `KEY_*` evdev code. */
 private class ToolbarKey(val label: String, val keyCode: Int)
 
+/** `KEY_F1` to `KEY_F12`; evdev numbers the last two apart from the rest. */
+private val FUNCTION_KEY_CODES = (59..68).toList() + listOf(87, 88)
+
+/** Keys on the second row, for what phone keyboards leave out. */
+private val EXTRA_KEYS = listOf(
+    ToolbarKey("HOME", InputStub.KEY_HOME),
+    ToolbarKey("END", InputStub.KEY_END),
+    ToolbarKey("PGUP", InputStub.KEY_PAGEUP),
+    ToolbarKey("PGDN", InputStub.KEY_PAGEDOWN),
+    ToolbarKey("DEL", InputStub.KEY_DELETE),
+) + FUNCTION_KEY_CODES.mapIndexed { index, code -> ToolbarKey("F${index + 1}", code) }
+
+/** Characters which are awkward to reach on a phone keyboard, typed as text. */
+private val SYMBOLS = listOf("|", "/", "-", "~", "_", "&")
+
 private val TOOLBAR_KEYS = listOf(
     ToolbarKey("ESC", InputStub.KEY_ESC),
     ToolbarKey("TAB", InputStub.KEY_TAB),
@@ -134,6 +149,10 @@ fun DesktopScreen(
         onPauseOrDispose { clipboardBridge?.onStop() }
     }
 
+    val settings = remember(context) { Settings(context) }
+    var displayScale by remember { mutableStateOf(settings.readDisplayScale()) }
+    LaunchedEffect(lorieView, displayScale) { lorieView?.setDisplayScale(displayScale) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -159,6 +178,12 @@ fun DesktopScreen(
         }
         Toolbar(
             view = lorieView,
+            displayScale = displayScale,
+            onNextScale = {
+                val scales = Settings.DISPLAY_SCALES
+                displayScale = scales[(scales.indexOf(displayScale) + 1) % scales.size]
+                settings.setDisplayScale(displayScale)
+            },
             onStart = ::start,
             onOpenTerminal = onOpenTerminal,
             onOpenSetup = onOpenSetup,
@@ -207,12 +232,16 @@ private fun DesktopView(onLorieView: (LorieView) -> Unit) {
 @Composable
 private fun Toolbar(
     view: LorieView?,
+    displayScale: Int,
+    onNextScale: () -> Unit,
     onStart: () -> Unit,
     onOpenTerminal: () -> Unit,
     onOpenSetup: () -> Unit,
 ) {
     var ctrlHeld by rememberSaveable { mutableStateOf(false) }
     var altHeld by rememberSaveable { mutableStateOf(false) }
+    var shiftHeld by rememberSaveable { mutableStateOf(false) }
+    var superHeld by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val settings = remember(context) { Settings(context) }
@@ -240,19 +269,24 @@ private fun Toolbar(
         return !held
     }
 
-    // A modifier left held in the X server would stick to everything typed afterwards.
-    DisposableEffect(view) {
-        onDispose {
-            if (ctrlHeld) view?.sendKeyEvent(0, InputStub.KEY_LEFTCTRL, false)
-            if (altHeld) view?.sendKeyEvent(0, InputStub.KEY_LEFTALT, false)
-        }
-    }
-    // Back first clears the sticky modifiers, and only then leaves the screen.
-    BackHandler(enabled = ctrlHeld || altHeld) {
+    fun releaseModifiers() {
         if (ctrlHeld) view?.sendKeyEvent(0, InputStub.KEY_LEFTCTRL, false)
         if (altHeld) view?.sendKeyEvent(0, InputStub.KEY_LEFTALT, false)
+        if (shiftHeld) view?.sendKeyEvent(0, InputStub.KEY_LEFTSHIFT, false)
+        if (superHeld) view?.sendKeyEvent(0, InputStub.KEY_LEFTMETA, false)
+    }
+
+    // A modifier left held in the X server would stick to everything typed afterwards.
+    DisposableEffect(view) {
+        onDispose { releaseModifiers() }
+    }
+    // Back first clears the sticky modifiers, and only then leaves the screen.
+    BackHandler(enabled = ctrlHeld || altHeld || shiftHeld || superHeld) {
+        releaseModifiers()
         ctrlHeld = false
         altHeld = false
+        shiftHeld = false
+        superHeld = false
     }
 
     Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
@@ -283,6 +317,11 @@ private fun Toolbar(
                         Text(key.label, fontFamily = FontFamily.Monospace)
                     }
                 }
+                FilterChip(
+                    selected = false,
+                    onClick = onNextScale,
+                    label = { Text(stringResource(R.string.display_scale, displayScale)) },
+                )
                 TextButton(onClick = { view?.clickRight() }) {
                     Text("R-CLK", fontFamily = FontFamily.Monospace)
                 }
@@ -291,6 +330,35 @@ private fun Toolbar(
                     onClick = ::toggleLegacyDrawing,
                     label = { Text(stringResource(R.string.legacy_drawing)) },
                 )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FilterChip(
+                    selected = shiftHeld,
+                    onClick = { shiftHeld = toggleModifier(InputStub.KEY_LEFTSHIFT, shiftHeld) },
+                    label = { Text("SHIFT") },
+                )
+                FilterChip(
+                    selected = superHeld,
+                    onClick = { superHeld = toggleModifier(InputStub.KEY_LEFTMETA, superHeld) },
+                    label = { Text("SUPER") },
+                )
+                for (symbol in SYMBOLS) {
+                    TextButton(onClick = { view?.sendTextEvent(symbol.toByteArray()) }) {
+                        Text(symbol, fontFamily = FontFamily.Monospace)
+                    }
+                }
+                for (key in EXTRA_KEYS) {
+                    TextButton(onClick = { tapKey(key.keyCode) }) {
+                        Text(key.label, fontFamily = FontFamily.Monospace)
+                    }
+                }
             }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),

@@ -58,6 +58,8 @@ PACKAGES=(
     sudo
     ca-certificates
     curl
+    pulseaudio
+    pulseaudio-utils
 )
 [ "$MODE" = vnc ] && PACKAGES+=(tigervnc-standalone-server)
 
@@ -100,12 +102,26 @@ SH
     chmod +x /root/.vnc/xstartup
 fi
 
+log "Setting up sound"
+# Linttix plays what arrives at the "linttix" sink, read from this port of the phone's loopback.
+cat > /etc/linttix-pulse.pa <<'PA'
+load-module module-null-sink sink_name=linttix rate=48000 channels=2
+load-module module-native-protocol-unix
+load-module module-native-protocol-tcp listen=127.0.0.1
+load-module module-simple-protocol-tcp source=linttix.monitor record=true playback=false format=s16le rate=48000 channels=2 listen=127.0.0.1 port=4718
+set-default-sink linttix
+PA
+
 log "Writing $START_DESKTOP ($MODE mode)"
 cat > "$START_DESKTOP" <<SH
 #!/bin/sh
 # Starts the Linttix desktop session inside this rootfs.
 export XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR
 mkdir -p "\$XDG_RUNTIME_DIR" && chmod 700 "\$XDG_RUNTIME_DIR"
+# Ends with the session. PULSE_SERVER is for clients; the server refuses to start with it set.
+if command -v pulseaudio >/dev/null; then
+    env -u PULSE_SERVER pulseaudio -n -F /etc/linttix-pulse.pa --exit-idle-time=-1 --disable-shm=true >/tmp/pulseaudio.log 2>&1 &
+fi
 $LAUNCH
 SH
 chmod +x "$START_DESKTOP"

@@ -100,6 +100,7 @@ class ProotCommandBuilder(
         environment: Map<String, String> = emptyMap(),
         cwd: String = "/root",
         display: String = DesktopBackend.X11.display,
+        storageDir: File? = null,
     ): ProotCommand {
         require(command.isNotEmpty()) { "command must not be empty" }
         prepare()
@@ -128,6 +129,11 @@ class ProotCommandBuilder(
             for ((fd, name) in STDIO_BINDS) {
                 add("-b")
                 add("/proc/self/fd/$fd:/dev/$name")
+            }
+            if (storageDir != null) {
+                File(rootfsDir, "sdcard").mkdirs()
+                add("-b")
+                add("${storageDir.absolutePath}:/sdcard")
             }
             add("-w")
             add(cwd)

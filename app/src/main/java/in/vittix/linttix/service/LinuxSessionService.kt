@@ -21,9 +21,10 @@ import com.termux.x11.XlorieServer
 import `in`.vittix.linttix.MainActivity
 import `in`.vittix.linttix.R
 import `in`.vittix.linttix.core.DesktopBackend
+import `in`.vittix.linttix.core.PhoneStorage
+import `in`.vittix.linttix.core.ProotCommandBuilder
 import `in`.vittix.linttix.core.PtyBridge
 import `in`.vittix.linttix.core.PtySession
-import `in`.vittix.linttix.core.ProotCommandBuilder
 import `in`.vittix.linttix.core.RootfsManager
 import `in`.vittix.linttix.core.Settings
 import `in`.vittix.linttix.core.TerminalLineBuffer
@@ -88,6 +89,7 @@ class LinuxSessionService : Service() {
 
     private var session: PtySession? = null
     private var pending: SessionRequest? = null
+    private var audio: AudioBridge? = null
 
     /** A desktop session waiting for the X server, before it has a process. */
     private var preparing: Job? = null
@@ -197,12 +199,15 @@ class LinuxSessionService : Service() {
 
     private fun spawn(request: SessionRequest): Boolean {
         val command = try {
+            val storageDir = PhoneStorage.directory(this)
+            if (storageDir != null) PhoneStorage.link(rootfs.rootfsDir)
             proot.build(
                 rootfsDir = rootfs.rootfsDir,
                 command = request.command,
                 environment = request.environment,
                 cwd = request.cwd,
                 display = request.display,
+                storageDir = storageDir,
             )
         } catch (e: Exception) {
             fail(request, e.message ?: e.toString())
@@ -236,6 +241,7 @@ class LinuxSessionService : Service() {
         sessionFlow.value = SessionState.RUNNING(newSession.pid, request.kind)
         promoteToForeground()
 
+        if (request.kind == SessionKind.DESKTOP) audio = AudioBridge().also { it.start() }
         scope.launch { supervise(newSession) }
         return true
     }
@@ -283,6 +289,7 @@ class LinuxSessionService : Service() {
             it.signal(OsConstants.SIGKILL)
             it.close()
         }
+        audio?.stop()
         scope.cancel()
         super.onDestroy()
     }
@@ -313,6 +320,8 @@ class LinuxSessionService : Service() {
             running.close()
             publish()
 
+            audio?.stop()
+            audio = null
             session = null
             sessionFlow.value = when {
                 stopRequested -> SessionState.IDLE
