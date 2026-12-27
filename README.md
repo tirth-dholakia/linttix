@@ -1,6 +1,16 @@
 # Linttix — Your Linux. Anywhere.
 
-A rootless Android app that runs a Debian ARM64 XFCE desktop under PRoot.
+A rootless Android app that runs a Debian ARM64 XFCE desktop under PRoot,
+with the X server built into the app.
+
+**Status:** early. Setup and the XFCE desktop have been run on one device, a
+Redmi Note 9S with Android 12. Expect rough edges.
+
+* No root, no Termux and no separate X server app.
+* Guided setup with progress, cancel, retry and repair.
+* Needs an arm64 phone with Android 8.0 or newer, about 2 GB of free space
+  and a network connection for the setup.
+
 
 ```
 Kotlin + Jetpack Compose (Material 3)
@@ -54,8 +64,9 @@ import `in`.vittix.linttix.core.PtyBridge
 1. Open the app. On first launch it asks for the notification permission:
    the session runs as a foreground service and reports there.
 2. Pick a backend and download Debian (about 35 MB, verified by SHA-256).
-3. The rootfs is unpacked, then `bootstrap-xfce.sh` installs XFCE. Its
-   output is shown live.
+3. The rootfs is unpacked, then `bootstrap-xfce.sh` installs XFCE. The setup
+   screen shows each step and the overall progress; **Show details** has the
+   raw output. **Repair desktop** runs it again without a new download.
 4. **Launch desktop** opens the desktop; **Open terminal** gives a rootfs
    shell.
 
@@ -90,7 +101,19 @@ devices with 16 KB page sizes, and so are the prebuilt executables, which is
 why the project pins NDK r28. `scripts/build-native-deps.sh` checks every
 `LOAD` segment of them before installing.
 
-## Licences
+## Licence
+
+Copyright (C) 2026 Ketan Dholakia.
+
+Linttix is free software: you can redistribute it and/or modify it under the
+terms of the GNU General Public License, version 3 or (at your option) any
+later version. It comes with no warranty. See [LICENSE](LICENSE).
+
+### Third-party components
+
+The keyboard data in `xlorie/src/main/assets/xkb/` comes from
+[xkeyboard-config](https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config)
+2.44, under its own permissive licences.
 
 PRoot and BusyBox are GPLv2; talloc, linked into PRoot, is LGPLv3;
 Termux:X11 (`libXlorie.so`, built from
