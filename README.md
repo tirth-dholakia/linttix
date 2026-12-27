@@ -116,7 +116,7 @@ why the project pins NDK r28. `scripts/build-native-deps.sh` checks every
 
 ## Licence
 
-Copyright (C) 2026 Ketan Dholakia.
+Copyright (C) 2026 Tirth Dholakia.
 
 Linttix is free software: you can redistribute it and/or modify it under the
 terms of the GNU General Public License, version 3 or (at your option) any
