@@ -92,9 +92,10 @@ notification, or on the terminal screen, ends it.
 
 ### On the desktop
 
+* Touch or touchpad input, pinch to zoom, and a two-row key bar, adapted from
+  [AVNC](https://github.com/gujjwal00/avnc) by Gaurav Ujjwal (GPL-3.0-or-later).
+  The in-app Help lists the gestures.
 * **Zoom** in the toolbar sets how large XFCE is drawn (100% to 250%).
-* Two toolbar rows carry the modifiers, navigation, function and symbol keys
-  a phone keyboard lacks.
 * **Sound:** PulseAudio in the rootfs serves its output on
   `127.0.0.1:4718`, and the app plays it. That port has no password, so other
   apps on the phone could listen to what Linux is playing. Desktops set up by

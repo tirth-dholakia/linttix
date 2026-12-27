@@ -37,6 +37,13 @@ class Settings(context: Context) {
         prefs.edit().putBoolean(KEY_LEGACY_DRAWING, enabled).apply()
     }
 
+    /** Whether a tap clicks where it lands; otherwise the screen works as a touchpad. */
+    fun readDirectTouch(): Boolean = prefs.getBoolean(KEY_DIRECT_TOUCH, true)
+
+    fun setDirectTouch(direct: Boolean) {
+        prefs.edit().putBoolean(KEY_DIRECT_TOUCH, direct).apply()
+    }
+
     /** How large the X11 desktop is drawn, in percent; one of [DISPLAY_SCALES]. */
     fun readDisplayScale(): Int = prefs.getInt(KEY_DISPLAY_SCALE, DEFAULT_DISPLAY_SCALE)
 
@@ -47,6 +54,7 @@ class Settings(context: Context) {
     companion object {
         val DISPLAY_SCALES = listOf(100, 125, 150, 200, 250)
         private const val DEFAULT_DISPLAY_SCALE = 150
+        private const val KEY_DIRECT_TOUCH = "direct_touch"
         private const val KEY_DISPLAY_SCALE = "x11_display_scale"
 
         const val PREFS_NAME = "linttix"

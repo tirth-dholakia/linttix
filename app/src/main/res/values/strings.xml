@@ -75,9 +75,9 @@
     <string name="help_start_title">Getting started</string>
     <string name="help_start_body">1. On Setup, pick a system (Debian is the safest choice) and keep \"Termux:X11\" selected and start the install. Use Wi-Fi, keep about 2 GB free and plug in the phone.\n2. Keep Linttix open until setup says it is done.\n3. Tap Launch desktop.\n\nThe desktop keeps running when you leave the app. To end it, tap Stop in the notification or on the terminal screen.</string>
     <string name="help_touch_title">Touch and mouse</string>
-    <string name="help_touch_body">The screen works like a laptop touchpad:\n\n• Drag one finger: move the pointer\n• Tap: left click\n• Tap two fingers: right click\n• Drag two fingers: scroll\n• Tap, then drag: hold the button, to drag things\n\nA USB or Bluetooth mouse works too.</string>
+    <string name="help_touch_body">The button under the desktop switches between two styles.\n\nTouch (tap where you want to click):\n• Tap: left click\n• Double tap: double click\n• Long press: right click\n• Double tap, then drag: drag things\n• Pinch: zoom in and out\n• Drag one finger: move a zoomed picture, otherwise scroll\n• Drag two fingers: scroll\n• Tap two fingers: keyboard\n• Tap three fingers: middle click\n\nTouchpad: the same, but one finger moves the pointer and taps click where the pointer is.\n\nA USB or Bluetooth mouse works too.</string>
     <string name="help_keys_title">Keyboard and toolbar</string>
-    <string name="help_keys_body">Keyboard shows or hides the phone keyboard.\n\nCTRL, ALT, SHIFT and SUPER stay held until you tap them again. For Ctrl+C: tap CTRL, type c, tap CTRL.\n\nSwipe the two toolbar rows sideways to reach all the keys, including F1 to F12.\n\nZoom changes how large everything is drawn.</string>
+    <string name="help_keys_body">Keyboard shows or hides the phone keyboard. Keys shows or hides the key bar.\n\nTap Ctrl, Alt, Shift or Super to use it for the next key only. Long press to keep it down (shown with a dot), and tap to let go.\n\nSwipe the key bar sideways for more keys. Hold a key to repeat it.\n\nThe box under the keys types or pastes a whole line.\n\nZoom changes how large everything is drawn.</string>
     <string name="help_apps_title">Installing apps</string>
     <string name="help_apps_body">Open Terminal in the XFCE desktop and type, for example:\n\nDebian, Ubuntu: apt-get install -y mousepad\nArch: pacman -S mousepad\nAlpine: apk add mousepad\nFedora: dnf install mousepad\n\nOther names to try: mousepad (text editor), vlc (video), libreoffice (office).</string>
     <string name="help_files_title">Phone files</string>
@@ -89,4 +89,9 @@
     <string name="help_about_title">About</string>
     <string name="help_about_body">Linttix runs Linux without root, using PRoot. The display uses Termux:X11.\n\nLinttix is free software under the GNU GPL, version 3 or later, and comes with no warranty.</string>
     <string name="title_with_distro">%1$s · %2$s</string>
+    <string name="key_bar">Keys</string>
+    <string name="key_text_hint">Type or paste text to send</string>
+    <string name="mode_touch">Touch</string>
+    <string name="mode_touchpad">Touchpad</string>
+    <string name="menu">Menu</string>
 </resources>

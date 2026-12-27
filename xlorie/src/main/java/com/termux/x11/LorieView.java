@@ -6,6 +6,7 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.PointF;
 import android.graphics.PixelFormat;
 import android.graphics.PorterDuff;
 import android.graphics.Rect;
@@ -73,6 +74,8 @@ public class LorieView extends FrameLayout implements InputStub {
 
     private int screenWidth = 0, screenHeight = 0;
     private int displayScale = 100;
+    private float zoom = 1.f, zoomCentreX = 0.f, zoomCentreY = 0.f;
+    private Runnable typedListener;
     private final Rect viewport = new Rect();
     private final Rect inputViewport = new Rect();
     private float inputSourceLeft = 0.f, inputSourceTop = 0.f;
@@ -336,6 +339,62 @@ public class LorieView extends FrameLayout implements InputStub {
         cursorTransaction.setGeometry(surface, cursorCrop, cursorFrame, Surface.ROTATION_0).apply();
     }
 
+    // ---- Zoom -----------------------------------------------------------------------
+
+    /** Where the view's point ({@code x}, {@code y}) lies on the X screen. */
+    public PointF toScreen(float x, float y) {
+        if (inputViewport.isEmpty())
+            return new PointF(0.f, 0.f);
+        float sx = inputSourceLeft + (x - inputViewport.left) * inputSourceWidth / inputViewport.width();
+        float sy = inputSourceTop + (y - inputViewport.top) * inputSourceHeight / inputViewport.height();
+        return new PointF(Math.max(0.f, Math.min(sx, screenWidth - 1)), Math.max(0.f, Math.min(sy, screenHeight - 1)));
+    }
+
+    public boolean isZoomed() { return zoom > 1.f; }
+
+    /** Magnifies the picture by {@code factor} about the view's point ({@code x}, {@code y}). */
+    public void zoomBy(float factor, float x, float y) {
+        if (screenWidth <= 0 || inputViewport.isEmpty())
+            return;
+        PointF focus = toScreen(x, y);
+        zoom = Math.max(1.f, Math.min(zoom * factor, 5.f));
+        // Keep what is under the fingers under the fingers.
+        zoomCentreX = focus.x + (inputViewport.exactCenterX() - x) * screenWidth / zoom / inputViewport.width();
+        zoomCentreY = focus.y + (inputViewport.exactCenterY() - y) * screenHeight / zoom / inputViewport.height();
+        applyZoom();
+    }
+
+    /** Moves a magnified picture along with a finger which travelled ({@code dx}, {@code dy}). */
+    public void panBy(float dx, float dy) {
+        if (!isZoomed() || inputViewport.isEmpty())
+            return;
+        zoomCentreX -= dx * screenWidth / zoom / inputViewport.width();
+        zoomCentreY -= dy * screenHeight / zoom / inputViewport.height();
+        applyZoom();
+    }
+
+    /** Whether a magnified picture moves by itself to keep the pointer in sight. */
+    public void setFollowPointer(boolean follow) {
+        if (mNativeContext != 0)
+            setFollowCursorPan(mNativeContext, follow);
+    }
+
+    private void applyZoom() {
+        float halfWidth = screenWidth / zoom / 2.f, halfHeight = screenHeight / zoom / 2.f;
+        zoomCentreX = Math.max(halfWidth, Math.min(zoomCentreX, screenWidth - halfWidth));
+        zoomCentreY = Math.max(halfHeight, Math.min(zoomCentreY, screenHeight - halfHeight));
+        setRendererZoom(mNativeContext, Math.round(zoom * 100));
+        setZoomAnchor(mNativeContext, zoomCentreX, zoomCentreY, .5f, .5f);
+    }
+
+    /** Called after each piece of typing, so that one-shot modifiers can be let go. */
+    public void setOnTypedListener(Runnable listener) { typedListener = listener; }
+
+    private void typed() {
+        if (typedListener != null)
+            typedListener.run();
+    }
+
     // ---- Pointer and keys -----------------------------------------------------------
 
     @Override
@@ -355,19 +414,28 @@ public class LorieView extends FrameLayout implements InputStub {
         if (evdev == 0 || !connected())
             return false;
         // The native side takes an evdev code in the scan code position.
-        return sendKeyEvent(mNativeContext, evdev, 0, keyDown);
+        boolean sent = sendKeyEvent(mNativeContext, evdev, 0, keyDown);
+        // Modifiers: ctrl, shift, alt, meta, left and right.
+        if (!keyDown && evdev != 29 && evdev != 97 && evdev != 42 && evdev != 54
+                && evdev != 56 && evdev != 100 && evdev != 125 && evdev != 126)
+            typed();
+        return sent;
     }
 
     @Override
     public void sendTextEvent(byte[] utf8Bytes) {
         sendTextEvent(mNativeContext, utf8Bytes);
+        typed();
     }
 
     /** A key as Android reports it; the native side maps key codes which carry no scan code. */
     private boolean sendAndroidKey(int keyCode, int scanCode, boolean down) {
         if ((keyCode == KeyEvent.KEYCODE_UNKNOWN && scanCode == 0) || !connected())
             return false;
-        return sendKeyEvent(mNativeContext, scanCode, keyCode, down);
+        boolean sent = sendKeyEvent(mNativeContext, scanCode, keyCode, down);
+        if (!down && !KeyEvent.isModifierKey(keyCode))
+            typed();
+        return sent;
     }
 
     private static boolean belongsToAndroid(int keyCode) {

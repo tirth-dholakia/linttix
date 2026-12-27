@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -22,6 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -29,7 +30,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,15 +40,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.termux.x11.LorieView
 import com.termux.x11.XlorieServer
-import com.termux.x11.input.InputStub
 import `in`.vittix.linttix.R
 import `in`.vittix.linttix.core.DesktopBackend
 import `in`.vittix.linttix.core.Settings
@@ -56,45 +53,13 @@ import `in`.vittix.linttix.service.LinuxSessionService
 import `in`.vittix.linttix.service.SessionKind
 import `in`.vittix.linttix.service.SessionRequest
 import `in`.vittix.linttix.service.SessionState
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-
-/** A key on the desktop toolbar, sent as a press and a release of a `KEY_*` evdev code. */
-private class ToolbarKey(val label: String, val keyCode: Int)
-
-/** `KEY_F1` to `KEY_F12`; evdev numbers the last two apart from the rest. */
-private val FUNCTION_KEY_CODES = (59..68).toList() + listOf(87, 88)
-
-/** Keys on the second row, for what phone keyboards leave out. */
-private val EXTRA_KEYS = listOf(
-    ToolbarKey("HOME", InputStub.KEY_HOME),
-    ToolbarKey("END", InputStub.KEY_END),
-    ToolbarKey("PGUP", InputStub.KEY_PAGEUP),
-    ToolbarKey("PGDN", InputStub.KEY_PAGEDOWN),
-    ToolbarKey("DEL", InputStub.KEY_DELETE),
-) + FUNCTION_KEY_CODES.mapIndexed { index, code -> ToolbarKey("F${index + 1}", code) }
-
-/** Characters which are awkward to reach on a phone keyboard, typed as text. */
-private val SYMBOLS = listOf("|", "/", "-", "~", "_", "&")
-
-private val TOOLBAR_KEYS = listOf(
-    ToolbarKey("ESC", InputStub.KEY_ESC),
-    ToolbarKey("TAB", InputStub.KEY_TAB),
-    ToolbarKey("←", InputStub.KEY_LEFT),
-    ToolbarKey("↑", InputStub.KEY_UP),
-    ToolbarKey("↓", InputStub.KEY_DOWN),
-    ToolbarKey("→", InputStub.KEY_RIGHT),
-)
-
-/** How long a toolbar key is held down, so the X server sees press and release as distinct. */
-private const val KEY_TAP_MS = 40L
 
 /**
  * The XFCE desktop.
  *
  * In X11 mode the [LorieView] fills the screen and carries touch, mouse and
- * keyboard into the X server, with a toolbar underneath for what a soft
- * keyboard lacks. In VNC mode there is nothing to embed: the session is
+ * keyboard into the X server, with a key bar and a toolbar underneath. In VNC mode there is nothing to embed: the session is
  * started and the user is pointed at it with a VNC viewer.
  */
 @Composable
@@ -151,6 +116,7 @@ fun DesktopScreen(
 
     val settings = remember(context) { Settings(context) }
     var displayScale by remember { mutableStateOf(settings.readDisplayScale()) }
+    var directTouch by remember { mutableStateOf(settings.readDirectTouch()) }
     LaunchedEffect(lorieView, displayScale) { lorieView?.setDisplayScale(displayScale) }
 
     Column(
@@ -164,7 +130,7 @@ fun DesktopScreen(
                 .fillMaxWidth()
                 .weight(1f),
         ) {
-            DesktopView(onLorieView = { lorieView = it })
+            DesktopView(directTouch, onLorieView = { lorieView = it })
             val endedMessage = desktopEndedMessage(state, request)
             if (endedMessage != null) {
                 MessageOverlay(
@@ -178,6 +144,11 @@ fun DesktopScreen(
         }
         Toolbar(
             view = lorieView,
+            directTouch = directTouch,
+            onToggleTouch = {
+                directTouch = !directTouch
+                settings.setDirectTouch(directTouch)
+            },
             displayScale = displayScale,
             onNextScale = {
                 val scales = Settings.DISPLAY_SCALES
@@ -204,19 +175,17 @@ private fun desktopEndedMessage(state: SessionState, request: SessionRequest?): 
 
 /** The embedded X server, wired for touch and mouse. */
 @Composable
-private fun DesktopView(onLorieView: (LorieView) -> Unit) {
-    val slop = with(LocalDensity.current) { 8.dp.toPx() }
+private fun DesktopView(directTouch: Boolean, onLorieView: (LorieView) -> Unit) {
+    var gestures by remember { mutableStateOf<DesktopGestures?>(null) }
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { context ->
             LorieView(context).also { view ->
-                val controller = LorieTouchpadController(
-                    LorieTouchpadController.sinkFor(view),
-                    LorieTouchpadController.Config(touchSlop = slop),
-                )
+                val input = DesktopGestures(view)
+                gestures = input
                 // Every touch belongs to the desktop; nothing behind it may react.
-                view.setOnTouchListener { _, event -> controller.handleTouchEvent(event) }
-                view.setOnGenericMotionListener { _, event -> controller.handleGenericMotionEvent(event) }
+                view.setOnTouchListener { _, event -> input.onTouch(event) }
+                view.setOnGenericMotionListener { _, event -> input.onGenericMotion(event) }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     // Touch events at display rate instead of batched.
                     view.requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_POINTER)
@@ -225,24 +194,28 @@ private fun DesktopView(onLorieView: (LorieView) -> Unit) {
                 onLorieView(view)
             }
         },
+        update = { view ->
+            gestures?.directTouch = directTouch
+            // A touchpad pointer can leave a zoomed picture; a finger cannot.
+            view.setFollowPointer(!directTouch)
+        },
     )
 }
 
-/** Bottom rows: keyboard, sticky modifiers, the keys a soft keyboard lacks, and navigation. */
+/** The key bar, and under it what acts on the desktop as a whole. */
 @Composable
 private fun Toolbar(
     view: LorieView?,
+    directTouch: Boolean,
+    onToggleTouch: () -> Unit,
     displayScale: Int,
     onNextScale: () -> Unit,
     onStart: () -> Unit,
     onOpenTerminal: () -> Unit,
     onOpenSetup: () -> Unit,
 ) {
-    var ctrlHeld by rememberSaveable { mutableStateOf(false) }
-    var altHeld by rememberSaveable { mutableStateOf(false) }
-    var shiftHeld by rememberSaveable { mutableStateOf(false) }
-    var superHeld by rememberSaveable { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    var keysShown by rememberSaveable { mutableStateOf(true) }
+    var menuShown by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val settings = remember(context) { Settings(context) }
     var legacyDrawing by remember { mutableStateOf(settings.readLegacyDrawing()) }
@@ -256,41 +229,9 @@ private fun Toolbar(
         }
     }
 
-    fun tapKey(keyCode: Int) {
-        view?.sendKeyEvent(0, keyCode, true)
-        scope.launch {
-            delay(KEY_TAP_MS)
-            view?.sendKeyEvent(0, keyCode, false)
-        }
-    }
-
-    fun toggleModifier(keyCode: Int, held: Boolean): Boolean {
-        view?.sendKeyEvent(0, keyCode, !held)
-        return !held
-    }
-
-    fun releaseModifiers() {
-        if (ctrlHeld) view?.sendKeyEvent(0, InputStub.KEY_LEFTCTRL, false)
-        if (altHeld) view?.sendKeyEvent(0, InputStub.KEY_LEFTALT, false)
-        if (shiftHeld) view?.sendKeyEvent(0, InputStub.KEY_LEFTSHIFT, false)
-        if (superHeld) view?.sendKeyEvent(0, InputStub.KEY_LEFTMETA, false)
-    }
-
-    // A modifier left held in the X server would stick to everything typed afterwards.
-    DisposableEffect(view) {
-        onDispose { releaseModifiers() }
-    }
-    // Back first clears the sticky modifiers, and only then leaves the screen.
-    BackHandler(enabled = ctrlHeld || altHeld || shiftHeld || superHeld) {
-        releaseModifiers()
-        ctrlHeld = false
-        altHeld = false
-        shiftHeld = false
-        superHeld = false
-    }
-
     Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
+            if (keysShown) KeyBar(view)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -299,88 +240,43 @@ private fun Toolbar(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = { view?.toggleKeyboardVisible() }) {
-                    Text(stringResource(R.string.key_keyboard), fontFamily = FontFamily.Monospace)
-                }
+                TextButton(onClick = { view?.toggleKeyboardVisible() }) { Text(stringResource(R.string.key_keyboard)) }
                 FilterChip(
-                    selected = ctrlHeld,
-                    onClick = { ctrlHeld = toggleModifier(InputStub.KEY_LEFTCTRL, ctrlHeld) },
-                    label = { Text("CTRL") },
+                    selected = keysShown,
+                    onClick = { keysShown = !keysShown },
+                    label = { Text(stringResource(R.string.key_bar)) },
                 )
                 FilterChip(
-                    selected = altHeld,
-                    onClick = { altHeld = toggleModifier(InputStub.KEY_LEFTALT, altHeld) },
-                    label = { Text("ALT") },
+                    selected = false,
+                    onClick = onToggleTouch,
+                    label = { Text(stringResource(if (directTouch) R.string.mode_touch else R.string.mode_touchpad)) },
                 )
-                for (key in TOOLBAR_KEYS) {
-                    TextButton(onClick = { tapKey(key.keyCode) }) {
-                        Text(key.label, fontFamily = FontFamily.Monospace)
-                    }
-                }
                 FilterChip(
                     selected = false,
                     onClick = onNextScale,
                     label = { Text(stringResource(R.string.display_scale, displayScale)) },
                 )
-                TextButton(onClick = { view?.clickRight() }) {
-                    Text("R-CLK", fontFamily = FontFamily.Monospace)
-                }
-                FilterChip(
-                    selected = legacyDrawing,
-                    onClick = ::toggleLegacyDrawing,
-                    label = { Text(stringResource(R.string.legacy_drawing)) },
-                )
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                FilterChip(
-                    selected = shiftHeld,
-                    onClick = { shiftHeld = toggleModifier(InputStub.KEY_LEFTSHIFT, shiftHeld) },
-                    label = { Text("SHIFT") },
-                )
-                FilterChip(
-                    selected = superHeld,
-                    onClick = { superHeld = toggleModifier(InputStub.KEY_LEFTMETA, superHeld) },
-                    label = { Text("SUPER") },
-                )
-                for (symbol in SYMBOLS) {
-                    TextButton(onClick = { view?.sendTextEvent(symbol.toByteArray()) }) {
-                        Text(symbol, fontFamily = FontFamily.Monospace)
+                Box {
+                    TextButton(onClick = { menuShown = true }) { Text(stringResource(R.string.menu)) }
+                    DropdownMenu(expanded = menuShown, onDismissRequest = { menuShown = false }) {
+                        fun entry(action: () -> Unit) = {
+                            menuShown = false
+                            action()
+                        }
+                        DropdownMenuItem(text = { Text(stringResource(R.string.restart_desktop)) }, onClick = entry(onStart))
+                        DropdownMenuItem(text = { Text(stringResource(R.string.view_log)) }, onClick = entry(onOpenTerminal))
+                        DropdownMenuItem(text = { Text(stringResource(R.string.setup_title)) }, onClick = entry(onOpenSetup))
+                        DropdownMenuItem(
+                            text = { Text((if (legacyDrawing) "✓ " else "") + stringResource(R.string.legacy_drawing)) },
+                            onClick = entry(::toggleLegacyDrawing),
+                        )
                     }
                 }
-                for (key in EXTRA_KEYS) {
-                    TextButton(onClick = { tapKey(key.keyCode) }) {
-                        Text(key.label, fontFamily = FontFamily.Monospace)
-                    }
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                // Without an X server the session would only fail on the missing display.
-                OutlinedButton(onClick = onStart) {
-                    Text(stringResource(R.string.restart_desktop))
-                }
-                OutlinedButton(onClick = onOpenTerminal) { Text(stringResource(R.string.view_log)) }
-                Spacer(Modifier.weight(1f))
-                Text(distroName(), style = MaterialTheme.typography.labelLarge)
                 HelpButton()
-                TextButton(onClick = onOpenSetup) { Text(stringResource(R.string.setup_title)) }
+                Text(distroName(), style = MaterialTheme.typography.labelLarge)
             }
         }
     }
-}
-
-private fun LorieView.clickRight() {
-    sendMouseEvent(0f, 0f, InputStub.BUTTON_RIGHT, true, relative = true)
-    sendMouseEvent(0f, 0f, InputStub.BUTTON_RIGHT, false, relative = true)
 }
 
 /** The VNC backend runs a server inside the rootfs; viewing it is up to a VNC client. */
