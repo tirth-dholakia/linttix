@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher foreground: a terminal prompt on a 108dp adaptive-icon canvas. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Screen bezel -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF7FD1FF"
+        android:strokeWidth="4"
+        android:strokeLineJoin="round"
+        android:pathData="M26,30 H82 A4,4 0 0 1 86,34 V66 A4,4 0 0 1 82,70 H26 A4,4 0 0 1 22,66 V34 A4,4 0 0 1 26,30 Z" />
+    <!-- Stand -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF7FD1FF"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:pathData="M44,78 H64 M54,70 V78" />
+    <!-- Prompt: chevron and cursor -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M33,40 L44,50 L33,60" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:pathData="M50,60 H63" />
+</vector>

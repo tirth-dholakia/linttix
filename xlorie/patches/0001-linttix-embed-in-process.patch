@@ -1,0 +1,603 @@
+diff --git a/lorie/src/main/cpp/CMakeLists.txt b/lorie/src/main/cpp/CMakeLists.txt
+index 61d4964..8300d39 100644
+--- a/lorie/src/main/cpp/CMakeLists.txt
++++ b/lorie/src/main/cpp/CMakeLists.txt
+@@ -98,3 +98,13 @@ set(CMAKE_REQUIRED_QUIET ${CMAKE_REQUIRED_QUIET_OLD})
+ foreach(project xorgproto fontenc md pixman xshmfence Xdmcp Xau Xfont2 xkbcomp xserver)
+     include(recipes/${project}.cmake)
+ endforeach()
++
++# Linttix: the third-party libraries are compiled as upstream ships them, without their
++# diagnostics. The Xlorie target itself keeps its warnings.
++get_property(linttix_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
++foreach(target ${linttix_targets})
++    get_target_property(type ${target} TYPE)
++    if (type STREQUAL "STATIC_LIBRARY")
++        target_compile_options(${target} PRIVATE "-w")
++    endif ()
++endforeach()
+diff --git a/lorie/src/main/cpp/lorie/activity/activity.cpp b/lorie/src/main/cpp/lorie/activity/activity.cpp
+index f148189..3ba32a9 100644
+--- a/lorie/src/main/cpp/lorie/activity/activity.cpp
++++ b/lorie/src/main/cpp/lorie/activity/activity.cpp
+@@ -34,26 +34,10 @@ static int64_t nowMs() {
+     return (int64_t) ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+ }
+ 
++// Methods of the LorieView instance that native code calls back into.
+ static struct {
+-    jclass self;
+-    jmethodID clientConnectedStateChanged, resetIme, setRendererViewport;
+-    jfieldID lastServerHeartbeat;
+-} MainActivity = {nullptr};
+-
+-static struct {
+-    jclass self;
+-    jmethodID forName;
+-    jmethodID decode;
+-} Charset = {nullptr};
+-
+-static struct {
+-    jclass self;
+-    jmethodID toString;
+-} CharBuffer = {nullptr};
+-
+-static struct {
+-    jmethodID setLaunchWindowingMode;
+-} ActivityOptions = {nullptr};
++    jmethodID resetIme, setRendererViewport;
++} LorieViewMethods = {nullptr};
+ 
+ // Bundles the native state belonging to the current LorieView instance so it can be released
+ // as a unit when that instance is torn down, instead of leaking as scattered process globals.
+@@ -66,7 +50,6 @@ struct LorieViewResources {
+             .followCursorPan = true };
+     JNIEnv* env = nullptr;    // GUI-thread JNIEnv. Must be used only in GUI thread.
+     jobject thiz = nullptr;   // global ref to the owning LorieView
+-    jobject activity = nullptr; // global ref to the owning MainActivity
+     volatile int connFd = -1;
+     bool destroyed = true;
+ 
+@@ -78,19 +61,6 @@ struct LorieViewResources {
+     void sendView();
+ };
+ 
+-static jclass FindClassOrDie(JNIEnv *env, const char* name) {
+-    jclass clazz = env->FindClass(name);
+-    if (!clazz) {
+-        char buffer[1024] = {0};
+-        sprintf(buffer, "class %s not found", name);
+-        log(ERROR, "%s", buffer);
+-        env->FatalError(buffer);
+-        return nullptr;
+-    }
+-
+-    return (jclass) env->NewGlobalRef(clazz);
+-}
+-
+ static jmethodID FindMethodOrDie(JNIEnv *env, jclass clazz, const char* name, const char* signature, jboolean isStatic) {
+     jmethodID method = isStatic ? env->GetStaticMethodID(clazz, name, signature) : env->GetMethodID(clazz, name, signature);
+     if (!method) {
+@@ -104,58 +74,10 @@ static jmethodID FindMethodOrDie(JNIEnv *env, jclass clazz, const char* name, co
+     return method;
+ }
+ 
+-// @CriticalNative: no implicit JNIEnv*/jclass, unlike the @FastNative entries below.
+-static jboolean requestConnection(__unused jlong ptr) {
+-#define check(cond, fmt, ...) if ((cond)) do { __android_log_print(ANDROID_LOG_ERROR, "requestConnection", fmt, ## __VA_ARGS__); goto end; } while (0)
+-    bool sent = JNI_FALSE;
+-    // We do not want to block GUI thread for a long time so we will set timeout to 20 msec.
+-    struct sockaddr_in server = { .sin_family = AF_INET, .sin_port = htons(PORT) };
+-    server.sin_addr.s_addr = inet_addr("127.0.0.1");
+-    int so_error, sock = socket(AF_INET, SOCK_STREAM, 0);
+-    check(sock < 0, "Could not create socket: %s", strerror(errno));
+-    check(fcntl(sock, F_SETFL, O_NONBLOCK) < 0, "failed to set socket non-block: %s", strerror(errno));
+-    int r;
+-    r = connect(sock, (struct sockaddr *)&server, sizeof(server));
+-    check(r < 0 && errno != EINPROGRESS, "failed to connect socket: %s", strerror(errno));
+-    if (r < 0 && errno == EINPROGRESS) {
+-        // Connection is in progress; use poll to wait for it
+-        struct pollfd pfd = { .fd = sock, .events = POLLOUT };
+-        r = poll(&pfd, 1, 20);  // timeout set to 50ms
+-        if (!r) goto end;
+-        // check(!r, "Connection timed out after 20ms."); // We do not want to flood logcat with this message
+-        check(r < 0, "poll failed: %s", strerror(errno));
+-        socklen_t len = sizeof(so_error);
+-        check(getsockopt(sock, SOL_SOCKET, SO_ERROR, &so_error, &len) < 0, "getsockopt failed: %s", strerror(errno));
+-        if (so_error == ECONNREFUSED) goto end; // Regular situation which happens often if server is not started. No need to spam logcat with this.
+-        check(so_error != 0, "Connection failed: %s", strerror(so_error));
+-
+-        check(write(sock, MAGIC, sizeof(MAGIC)) < 0, "failed to send message: %s", strerror(errno));
+-        sent = JNI_TRUE;
+-        goto end;
+-    }
+-
+-    check(1, "something went wrong: %s, %s", strerror(errno), strerror(r));
+-
+-    end: if (sock >= 0) close(sock);
+-    return sent;
+-#undef errorReturn
+-}
+-
+ static jlong nativeInit(JNIEnv *env, jobject thiz) {
+-    if (!Charset.self) {
+-        // Init clipboard-related JNI stuff
+-        Charset.self = FindClassOrDie(env, "java/nio/charset/Charset");
+-        Charset.forName = FindMethodOrDie(env, Charset.self, "forName", "(Ljava/lang/String;)Ljava/nio/charset/Charset;", JNI_TRUE);
+-        Charset.decode = FindMethodOrDie(env, Charset.self, "decode", "(Ljava/nio/ByteBuffer;)Ljava/nio/CharBuffer;", JNI_FALSE);
+-
+-        CharBuffer.self = FindClassOrDie(env,  "java/nio/CharBuffer");
+-        CharBuffer.toString = FindMethodOrDie(env, CharBuffer.self, "toString", "()Ljava/lang/String;", JNI_FALSE);
+-
+-        MainActivity.self = FindClassOrDie(env,  "com/termux/x11/MainActivity");
+-        MainActivity.clientConnectedStateChanged = FindMethodOrDie(env, MainActivity.self, "clientConnectedStateChanged", "()V", JNI_FALSE);
+-        MainActivity.lastServerHeartbeat = env->GetFieldID(MainActivity.self, "lastServerHeartbeat", "J");
+-        MainActivity.resetIme = FindMethodOrDie(env, env->GetObjectClass(thiz), "resetIme", "()V", JNI_FALSE);
+-        MainActivity.setRendererViewport = FindMethodOrDie(env, env->GetObjectClass(thiz), "setRendererViewport", "(IIIIFFFF)V", JNI_FALSE);
++    if (!LorieViewMethods.resetIme) {
++        LorieViewMethods.resetIme = FindMethodOrDie(env, env->GetObjectClass(thiz), "resetIme", "()V", JNI_FALSE);
++        LorieViewMethods.setRendererViewport = FindMethodOrDie(env, env->GetObjectClass(thiz), "setRendererViewport", "(IIIIFFFF)V", JNI_FALSE);
+     }
+ 
+     return (jlong) (intptr_t) new (malloc(sizeof(LorieViewResources))) LorieViewResources(env, thiz);
+@@ -169,11 +91,6 @@ LorieViewResources::LorieViewResources(JNIEnv *callerEnv, jobject view) {
+     vm->AttachCurrentThread(&env, nullptr);
+     thiz = env->NewGlobalRef(view);
+ 
+-    jfieldID activityField = env->GetFieldID(env->GetObjectClass(view), "activity", "Lcom/termux/x11/MainActivity;");
+-    jobject a = env->GetObjectField(view, activityField);
+-    if (a)
+-        activity = env->NewGlobalRef(a);
+-
+     connect(-1);
+ }
+ 
+@@ -192,11 +109,6 @@ LorieViewResources::~LorieViewResources() {
+         env->DeleteGlobalRef(thiz);
+         thiz = nullptr;
+     }
+-
+-    if (activity) {
+-        env->DeleteGlobalRef(activity);
+-        activity = nullptr;
+-    }
+ }
+ 
+ void LorieViewResources::setState(struct lorie_shared_server_state* newState) {
+@@ -221,8 +133,6 @@ int LorieViewResources::xcallback(int fd, int events) {
+         connFd = -1;
+         setState(nullptr);
+         log(DEBUG, "disconnected");
+-        if (activity)
+-            env->CallVoidMethod(activity, MainActivity.clientConnectedStateChanged);
+         return 1;
+     }
+ 
+@@ -246,14 +156,14 @@ int LorieViewResources::xcallback(int fd, int events) {
+                     recv(connFd, clipboard, e.clipboardSend.count, MSG_WAITALL);
+                     clipboard[e.clipboardSend.count] = 0;
+                     log(DEBUG, "Received clipboard (%zu bytes)", strlen(clipboard));
+-                    jmethodID id = env->GetMethodID(env->GetObjectClass(thiz), "setClipboardText","(Ljava/lang/String;)V");
+-                    jobject bb = env->NewDirectByteBuffer(clipboard, strlen(clipboard));
+-                    jobject charset = env->CallStaticObjectMethod(Charset.self, Charset.forName, env->NewStringUTF("UTF-8"));
+-                    jobject cb = env->CallObjectMethod(charset, Charset.decode, bb);
+-                    env->DeleteLocalRef(bb);
+-
+-                    auto str = (jstring) env->CallObjectMethod(cb, CharBuffer.toString);
+-                    env->CallVoidMethod(thiz, id, str);
++                    jmethodID id = env->GetMethodID(env->GetObjectClass(thiz), "setClipboardText", "([B)V");
++                    auto length = (jsize) strlen(clipboard);
++                    jbyteArray bytes = env->NewByteArray(length);
++                    if (bytes) {
++                        env->SetByteArrayRegion(bytes, 0, length, (const jbyte*) clipboard);
++                        env->CallVoidMethod(thiz, id, bytes);
++                        env->DeleteLocalRef(bytes);
++                    }
+                     free(clipboard);
+                     break;
+                 }
+@@ -283,17 +193,12 @@ int LorieViewResources::xcallback(int fd, int events) {
+                     if (!state)
+                         break;
+                     state->shown.reported = false;
+-                    env->CallVoidMethod(thiz, MainActivity.setRendererViewport,state->shown.x, state->shown.y, state->shown.width, state->shown.height,
++                    env->CallVoidMethod(thiz, LorieViewMethods.setRendererViewport,state->shown.x, state->shown.y, state->shown.width, state->shown.height,
+                                         state->shown.sourceLeft, state->shown.sourceTop, state->shown.sourceWidth, state->shown.sourceHeight);
+                     break;
+                 }
+                 case EVENT_WINDOW_FOCUS_CHANGED: {
+-                    env->CallVoidMethod(thiz, MainActivity.resetIme);
+-                    break;
+-                }
+-                case EVENT_HEARTBEAT: {
+-                    if (activity)
+-                        env->SetLongField(activity, MainActivity.lastServerHeartbeat, nowMs());
++                    env->CallVoidMethod(thiz, LorieViewMethods.resetIme);
+                     break;
+                 }
+                 case EVENT_SYNC_REPLY: {
+@@ -389,32 +294,9 @@ static void sendTextEvent(JNIEnv *env, __unused jobject thiz, jlong ptr, jbyteAr
+     }
+ }
+ 
+-extern char* __progname;
+-
+ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, __unused void *reserved) {
+     JNIEnv* env;
+ 
+-    if (!strcmp(__progname, APPLICATION_ID)) {
+-        // Redirects stderr to logcat.
+-        pthread_create([]{ static pthread_t t; return &t; }(), nullptr, +[](__unused void* cookie) -> void* {
+-            FILE *fp;
+-            int p[2];
+-            size_t len;
+-            char *line = nullptr;
+-            pipe(p);
+-
+-            fp = fdopen(p[0], "r");
+-
+-            dup2(p[1], 2);
+-            dup2(p[1], 1);
+-            while ((getline(&line, &len, fp)) != -1) {
+-                log(DEBUG, "%s%s", line, (line[len - 1] == '\n') ? "" : "\n");
+-            }
+-
+-            return nullptr;
+-        }, nullptr);
+-    }
+-
+     static constexpr JNINativeMethod methods[] = {
+             {"nativeInit", "()J", (void *)&nativeInit},
+             {"nativeDestroy", "(J)V", (void *) +[](__unused JNIEnv *env, __unused jobject thiz, jlong ptr) {
+@@ -522,7 +404,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, __unused void *reserved) {
+                 auto* r = (LorieViewResources*) ptr;
+                 if (r && r->connFd != -1) {
+                     if (which_button > 0)
+-                        env->CallVoidMethod(r->thiz, MainActivity.resetIme);
++                        env->CallVoidMethod(r->thiz, LorieViewMethods.resetIme);
+                     sendEvent(r, .mouse = { .t = EVENT_MOUSE, .x = x, .y = y, .detail = (uint8_t) which_button, .down = button_down, .relative = relative });
+                 }
+             }},
+@@ -536,7 +418,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, __unused void *reserved) {
+                 lastInputTimestampMs = nowMs();
+                 auto* r = (LorieViewResources*) ptr;
+                 if (r && r->connFd != -1) {
+-                    env->CallVoidMethod(r->thiz, MainActivity.resetIme);
++                    env->CallVoidMethod(r->thiz, LorieViewMethods.resetIme);
+                     sendEvent(r, .stylus = { .t = EVENT_STYLUS, .x = x, .y = y, .pressure = (uint16_t) pressure, .tilt_x = (int8_t) tilt_x, .tilt_y = (int8_t) tilt_y, .orientation = (int16_t) orientation, .buttons = (uint8_t) buttons, .eraser = eraser, .mouse = mouse });
+                 }
+             }},
+@@ -558,7 +440,6 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, __unused void *reserved) {
+                 return true;
+             }},
+             {"sendTextEvent", "(J[B)V", (void *)&sendTextEvent},
+-            {"requestConnection", "(J)Z", (void *)&requestConnection},
+             // @CriticalNative without parameters: do not add any or they will break on Android < 8.
+             {"getLastInputTimestamp", "()J", (void *) +[](__unused JNIEnv* env, __unused jclass clazz) -> jlong {
+                 return (jlong) lastInputTimestampMs;
+@@ -589,46 +470,17 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, __unused void *reserved) {
+     env->RegisterNatives(cls, methods, sizeof(methods)/sizeof(methods[0]));
+ 
+     // Runtimes ignoring @CriticalNative pass JNIEnv* and jclass to such natives too, so they get regular JNI adapters.
+-    // Indices of the @CriticalNative methods taking parameters in methods[]: update them along with the adapters here.
+-    static_assert(!__builtin_strcmp(methods[11].name, "connected") && !__builtin_strcmp(methods[11].signature, "(J)Z") &&
+-                  !__builtin_strcmp(methods[24].name, "requestConnection") && !__builtin_strcmp(methods[24].signature, "(J)Z"));
++    // Index of the @CriticalNative method taking parameters in methods[]: update it along with the adapters here.
++    static_assert(!__builtin_strcmp(methods[11].name, "connected") && !__builtin_strcmp(methods[11].signature, "(J)Z"));
+     if (!criticalNativeSupported) {
+         JNINativeMethod adapters[] = {
+                 {methods[11].name, methods[11].signature, (void *) +[](__unused JNIEnv* env, __unused jclass clazz, jlong ptr) -> jboolean {
+                     return ((jboolean (*)(jlong)) methods[11].fnPtr)(ptr);
+                 }},
+-                {methods[24].name, methods[24].signature, (void *) +[](__unused JNIEnv* env, __unused jclass clazz, jlong ptr) -> jboolean {
+-                    return ((jboolean (*)(jlong)) methods[24].fnPtr)(ptr);
+-                }},
+         };
+         env->RegisterNatives(cls, adapters, sizeof(adapters)/sizeof(adapters[0]));
+     }
+ 
+-    pthread_t freeformLookupThread;
+-    pthread_create(&freeformLookupThread, nullptr, +[](void* arg) -> void* {
+-        auto* vm = (JavaVM*) arg;
+-        JNIEnv* threadEnv;
+-        vm->AttachCurrentThread(&threadEnv, nullptr);
+-        jclass activityOptionsClass = threadEnv->FindClass("android/app/ActivityOptions");
+-        jmethodID method = activityOptionsClass ? threadEnv->GetMethodID(activityOptionsClass, "setLaunchWindowingMode", "(I)V") : nullptr;
+-        threadEnv->ExceptionClear();
+-        vm->DetachCurrentThread();
+-        return (void*) method;
+-    }, vm);
+-    void* freeformMethod;
+-    pthread_join(freeformLookupThread, &freeformMethod);
+-    ActivityOptions.setLaunchWindowingMode = (jmethodID) freeformMethod;
+-    if (!ActivityOptions.setLaunchWindowingMode)
+-        log(ERROR, "ActivityOptions.setLaunchWindowingMode(int) not found");
+-
+-    static JNINativeMethod mainActivityMethods[] = {
+-            {"nativeSetLaunchWindowingModeFreeform", "(Ljava/lang/Object;)V", (void *) +[](JNIEnv *env, __unused jclass clazz, jobject options) {
+-                if (ActivityOptions.setLaunchWindowingMode)
+-                    env->CallVoidMethod(options, ActivityOptions.setLaunchWindowingMode, 5); // WINDOWING_MODE_FREEFORM
+-            }},
+-    };
+-    env->RegisterNatives(env->FindClass("com/termux/x11/MainActivity"), mainActivityMethods, sizeof(mainActivityMethods)/sizeof(mainActivityMethods[0]));
+-
+     registerCmdEntryPointNatives(env);
+ 
+     return JNI_VERSION_1_6;
+diff --git a/lorie/src/main/cpp/lorie/buffer.c b/lorie/src/main/cpp/lorie/buffer.c
+index cf88f81..c2238d4 100644
+--- a/lorie/src/main/cpp/lorie/buffer.c
++++ b/lorie/src/main/cpp/lorie/buffer.c
+@@ -465,7 +465,7 @@ static bool flattenBuffer(AHardwareBuffer* buffer, WireBuffer* wire) {
+     struct iovec iov = { .iov_base = wire->data, .iov_len = sizeof(wire->data) };
+     struct msghdr message = { .msg_iov = &iov, .msg_iovlen = 1, .msg_control = control, .msg_controllen = sizeof(control) };
+ 
+-    if (!__builtin_available(android 26, *))
++    if (__builtin_available(android 26, *)) {} else
+         return false;
+ 
+     wire->size = -1;
+@@ -526,7 +526,7 @@ static AHardwareBuffer* wrapDmabuf(int fd, int stride, int height) {
+     WireBuffer wire;
+     int sockets[2], replaced = 0;
+ 
+-    if (!__builtin_available(android 26, *))
++    if (__builtin_available(android 26, *)) {} else
+         return NULL;
+ 
+     if (AHardwareBuffer_allocate(&desc, &shell))
+diff --git a/lorie/src/main/cpp/lorie/cmdentrypoint.cpp b/lorie/src/main/cpp/lorie/cmdentrypoint.cpp
+index ced5af9..e40cfc0 100644
+--- a/lorie/src/main/cpp/lorie/cmdentrypoint.cpp
++++ b/lorie/src/main/cpp/lorie/cmdentrypoint.cpp
+@@ -40,6 +40,10 @@ extern "C" {
+ static int argc = 0;
+ static char** argv = nullptr;
+ __LIBC_HIDDEN__ volatile int conn_fd = -1;
++// Raised by the DDX (lorieServerReady) once the server has its screen and devices and
++// is about to enter its main loop. Until then a connection asked for through
++// lorieCreateXConnection() would be queued on a work list the server has not set up.
++static volatile int server_ready = 0;
+ extern DeviceIntPtr lorieMouse, lorieTouch, lorieKeyboard, loriePen, lorieEraser;
+ extern ScreenPtr pScreenPtr;
+ extern "C" int ucs2keysym(long ucs);
+@@ -51,26 +55,12 @@ char *xtrans_unix_dir_x11 = nullptr;
+ static Renderer renderer;
+ static JavaVM* vm = nullptr;
+ static JNIEnv* serverEnv = nullptr;
+-static jobject thiz = nullptr;
+-static jmethodID sendBroadcast = nullptr;
+-static jmethodID sendBroadcastDelayed = nullptr;
+-static jmethodID setDocumentTag = nullptr;
+-static const lorieServerHost* host = nullptr;
+-
+-static const lorieServerHost javaHost = {
+-    .sendBroadcast = []() { serverEnv->CallVoidMethod(thiz, sendBroadcast); },
+-    .sendBroadcastDelayed = []() { serverEnv->CallVoidMethod(thiz, sendBroadcastDelayed); },
+-    .setDocumentTag = [](const char* tag) { serverEnv->CallVoidMethod(thiz, setDocumentTag, tag ? serverEnv->NewStringUTF(tag) : nullptr); },
+-};
+-
+-static jboolean start(JNIEnv *env, jobject self, jobjectArray args) {
+-    thiz = env->NewGlobalRef(self);
+-    if (!thiz)
+-        FatalError("Failed to create a global reference for the CmdEntryPoint instance");
+-    sendBroadcast = env->GetMethodID(env->GetObjectClass(self), "sendBroadcast", "()V");
+-    sendBroadcastDelayed = env->GetMethodID(env->GetObjectClass(self), "sendBroadcastDelayed", "()V");
+-    setDocumentTag = env->GetMethodID(env->GetObjectClass(self), "setDocumentTag", "(Ljava/lang/String;)V");
+ 
++void lorieServerReady(void) {
++    __atomic_store_n(&server_ready, 1, __ATOMIC_RELEASE);
++}
++
++static jboolean start(JNIEnv *env, __unused jobject self, jobjectArray args) {
+     int count = env->GetArrayLength(args) + 1;
+     auto** copies = (char**) calloc(count + 1, sizeof(char*));
+     copies[0] = (char*) "Xlorie";
+@@ -83,16 +73,16 @@ static jboolean start(JNIEnv *env, jobject self, jobjectArray args) {
+ 
+     JavaVM* javaVm;
+     env->GetJavaVM(&javaVm);
+-    return lorieStartServer(count, copies, javaVm, &javaHost);
++    return lorieStartServer(count, copies, javaVm);
+ }
+ 
+-bool lorieStartServer(int serverArgc, char** serverArgv, JavaVM* javaVm, const lorieServerHost* serverHost) {
++bool lorieStartServer(int serverArgc, char** serverArgv, JavaVM* javaVm) {
+     pthread_t t;
+ 
+     argc = serverArgc;
+     argv = serverArgv;
+     vm = javaVm;
+-    host = serverHost;
++    __atomic_store_n(&server_ready, 0, __ATOMIC_RELEASE);
+     auto detectTracer = []() -> Bool {
+         FILE *fp;
+         char line[256];
+@@ -120,6 +110,7 @@ bool lorieStartServer(int serverArgc, char** serverArgv, JavaVM* javaVm, const l
+         cpu_set_t mask;
+         long num_cpus = sysconf(_SC_NPROCESSORS_ONLN);
+ 
++        CPU_ZERO(&mask);
+         for (int i = num_cpus/2; i < num_cpus; i++)
+             CPU_SET(i, &mask);
+ 
+@@ -668,67 +659,11 @@ static void reportFatalError(JNIEnv *env, __unused jobject cls, jstring message)
+     env->ReleaseStringUTFChars(message, chars);
+ }
+ 
+-// Called from OsVendorInit() once the display number and "-tag" argument (if any) are resolved,
+-// so the port to knock on and the tag to report back to Java are already known.
++// Called from OsVendorInit() once the display number and "-tag" argument (if any) are resolved.
+ void lorieListenForKnocks(int port, const char *tag) {
+-    struct sockaddr_in address = { .sin_family = AF_INET, .sin_port = htons(port), .sin_addr = { .s_addr = INADDR_ANY } };
+-    int fd, reuse = 1;
+-
+-    host->setDocumentTag(tag);
+-
+-    // Even in the case if it will fail for some reason everything will work fine
+-    // But connection will be delayed a bit
+-
+-    if ((fd = socket(AF_INET, SOCK_STREAM, 0)) < 0) {
+-        log(ERROR, "Failed to create the knock-listening socket: %s", strerror(errno));
+-        host->sendBroadcastDelayed();
+-        return;
+-    }
+-
+-    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
+-    setsockopt(fd, SOL_SOCKET, SO_REUSEPORT, &reuse, sizeof(reuse));
+-
+-    if (bind(fd, (struct sockaddr *) &address, sizeof(address)) < 0) {
+-        log(ERROR, "Failed to bind the knock-listening socket to port %d: %s", port, strerror(errno));
+-        close(fd);
+-        host->sendBroadcastDelayed();
+-        return;
+-    }
+-
+-    if (listen(fd, 5) < 0) {
+-        log(ERROR, "Failed to listen on the knock-listening socket: %s", strerror(errno));
+-        close(fd);
+-        host->sendBroadcastDelayed();
+-        return;
+-    }
+-
+-    SetNotifyFd(fd, +[](int fd, int ready, __unused void *data) {
+-        struct sockaddr_in address;
+-        socklen_t addrlen = sizeof(address);
+-        uint8_t buffer[512] = {0};
+-        int client, count;
+-
+-        if (ready & X_NOTIFY_ERROR) {
+-            RemoveNotifyFd(fd);
+-            close(fd);
+-            return;
+-        }
+-
+-        if ((client = accept(fd, (struct sockaddr *) &address, &addrlen)) < 0) {
+-            log(ERROR, "Failed to accept a connection on the knock-listening socket: %s", strerror(errno));
+-            return;
+-        }
+-
+-        if (poll((struct pollfd[]) {{ .fd = client, .events = POLLIN }}, 1, 200) > 0 &&
+-            (count = recv(client, buffer, sizeof(buffer), MSG_DONTWAIT)) > 0 &&
+-            !memcmp(buffer, MAGIC, min(count, sizeof(MAGIC)))) {
+-            log(DEBUG, "New client connection!\n");
+-            host->sendBroadcast();
+-        }
+-        close(client);
+-    }, X_NOTIFY_READ, NULL);
+-
+-    host->sendBroadcastDelayed();
++    // Upstream listens on a TCP port here, for the `termux-x11` command to wake the app
++    // process holding the Activity with. The server runs inside that process here, so
++    // there is nobody to wake; lorieServerReady() is what tells Java it is up.
+ }
+ 
+ void registerCmdEntryPointNatives(JNIEnv *env) {
+@@ -739,7 +674,8 @@ void registerCmdEntryPointNatives(JNIEnv *env) {
+             {"cursorWindowChanged", "(Landroid/view/Surface;)V", (void *) &cursorWindowChanged},
+             {"getLogcatOutput", "()Landroid/os/ParcelFileDescriptor;", (void *) &getLogcatOutput},
+             {"reportFatalError", "(Ljava/lang/String;)V", (void *) &reportFatalError},
+-            {"connected", "()Z", (void *) +[]() -> jboolean { return conn_fd != -1; }}, // @CriticalNative
++            {"connected", "()Z", (void *) +[](JNIEnv*, jclass) -> jboolean { return conn_fd != -1; }},
++            {"ready", "()Z", (void *) +[](JNIEnv*, jclass) -> jboolean { return __atomic_load_n(&server_ready, __ATOMIC_ACQUIRE) != 0; }},
+     };
+     jclass cls = env->FindClass("com/termux/x11/CmdEntryPoint");
+     env->RegisterNatives(cls, methods, sizeof(methods)/sizeof(methods[0]));
+diff --git a/lorie/src/main/cpp/lorie/libXlorie.map b/lorie/src/main/cpp/lorie/libXlorie.map
+index f11fcc3..f0f04c5 100644
+--- a/lorie/src/main/cpp/lorie/libXlorie.map
++++ b/lorie/src/main/cpp/lorie/libXlorie.map
+@@ -1,7 +1,6 @@
+ {
+     global:
+         JNI_OnLoad;
+-        lorieMain;
+     local:
+         *;
+ };
+diff --git a/lorie/src/main/cpp/lorie/lorie.h b/lorie/src/main/cpp/lorie/lorie.h
+index cb7c94c..8e2a869 100644
+--- a/lorie/src/main/cpp/lorie/lorie.h
++++ b/lorie/src/main/cpp/lorie/lorie.h
+@@ -60,15 +60,11 @@ extern const size_t lorieExtendedKeysCount;
+ void registerCmdEntryPointNatives(JNIEnv *env);
+ void lorieListenForKnocks(int port, const char *tag);
+ 
+-/* Sends the activity the broadcast offering it the X server, carrying the document tag set through setDocumentTag; implemented by CmdEntryPoint under app_process and by lorieMain over a binder transport */
+-typedef struct {
+-    void (*sendBroadcast)(void);
+-    void (*sendBroadcastDelayed)(void);
+-    void (*setDocumentTag)(const char *tag);
+-} lorieServerHost;
+-
+ /* Starts the X server thread with the given command line; vm is NULL without a JVM */
+-bool lorieStartServer(int argc, char **argv, JavaVM *vm, const lorieServerHost *host);
++bool lorieStartServer(int argc, char **argv, JavaVM *vm);
++/* Called by the DDX once the server has its screen and devices and is about to enter its main loop,
++ * the earliest moment it can take a connection. */
++void lorieServerReady(void);
+ int lorieCreateXConnection(void);
+ int lorieCreateLogcatOutput(void);
+ void lorieReportFatalError(const char *message);
+diff --git a/lorie/src/main/cpp/lorie/renderer.cpp b/lorie/src/main/cpp/lorie/renderer.cpp
+index a7c101a..bbdc060 100644
+--- a/lorie/src/main/cpp/lorie/renderer.cpp
++++ b/lorie/src/main/cpp/lorie/renderer.cpp
+@@ -300,7 +300,7 @@ bool Renderer::initGl() {
+ }
+ 
+ static void showCursorBuffer(ASurfaceControl* control, AHardwareBuffer* buffer) {
+-    if (!__builtin_available(android 29, *))
++    if (__builtin_available(android 29, *)) {} else
+         return;
+ 
+     ASurfaceTransaction* transaction = ASurfaceTransaction_create();
+@@ -364,7 +364,7 @@ bool Renderer::needsLegacyDrawing() {
+             .usage = AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE | AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN | AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN
+     };
+ 
+-    if (!__builtin_available(android 26, *)) {
++    if (__builtin_available(android 26, *)) {} else {
+         loge("No AHardwareBuffer on this platform, forcing legacy drawing");
+         return true;
+     }
+@@ -617,7 +617,7 @@ void Renderer::releaseCursorTargets() {
+ }
+ 
+ void* Renderer::nextCursorBuffer(int w, int h) {
+-    if (!__builtin_available(android 26, *))
++    if (__builtin_available(android 26, *)) {} else
+         return nullptr;
+ 
+     w = (w + 31) / 32 * 32;
+diff --git a/lorie/src/main/cpp/lorie/xserver/InitOutput.c b/lorie/src/main/cpp/lorie/xserver/InitOutput.c
+index ed49fe6..b02bf71 100644
+--- a/lorie/src/main/cpp/lorie/xserver/InitOutput.c
++++ b/lorie/src/main/cpp/lorie/xserver/InitOutput.c
+@@ -251,6 +251,8 @@ Bool drawSquares(unused ClientPtr client, unused void *closure) {
+ void ddxReady(void) {
+     CursorVisible = TRUE;
+     pScreenPtr->DisplayCursor(lorieMouse, pScreenPtr, rootCursor);
++    // The screen and the devices exist; the main loop is next.
++    lorieServerReady();
+     if (NoListenAll)
+         return;
+     if (!xstartupArgv) {
+diff --git a/lorie/src/main/cpp/recipes/xserver.cmake b/lorie/src/main/cpp/recipes/xserver.cmake
+index a64b7ef..28618d1 100644
+--- a/lorie/src/main/cpp/recipes/xserver.cmake
++++ b/lorie/src/main/cpp/recipes/xserver.cmake
+@@ -292,12 +292,9 @@ add_library(Xlorie SHARED
+         "lorie/buffer.c"
+         "lorie/activity/activity.cpp"
+         "lorie/cmdentrypoint.cpp"
+-        "lorie/loader.c"
+-        "lorie/binder-adapter.cpp"
+         "lorie/utils.cpp"
+         "lorie/workqueue.cpp")
+-target_include_directories(Xlorie PRIVATE ${inc} "libxcvt/include" "lorie" "${AIDL_HEADERS}")
+-target_compile_definitions(Xlorie PRIVATE "LOADER=\"${LOADER}\"" "APPLICATION_ID=\"${APPLICATION_ID}\"")
++target_include_directories(Xlorie PRIVATE ${inc} "libxcvt/include" "lorie")
+ # -nostdlib++ keeps this shared object free of any libc++ dependency; renderer.cpp, activity.cpp,
+ # and cmdentrypoint.cpp are restricted to a runtime-free subset of C++ (no exceptions, no RTTI, no
+ # STL) to make that possible.

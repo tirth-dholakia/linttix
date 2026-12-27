@@ -1,0 +1,25 @@
+Made by scripts/build-native-deps.sh on 2026-12-27.
+
+Target: arm64-v8a, Android API 28, 16 KB page alignment
+NDK: 28.2.13676358, clang 19.0.1 (https://android.googlesource.com/toolchain/llvm-project 97a699bf4812a18fb657c2779f5296a4ab2694d2)
+
+libproot.so, libproot-loader.so
+  https://github.com/termux/proot.git
+  commit 60df4f2af2497ca365502827ac1b43cbc459380c (2026-12-26)
+  PROOT_UNBUNDLE_LOADER=/data/local/tmp/linttix-proot
+  needs: libc.so libdl.so 
+
+libbusybox.so (static)
+  https://busybox.net/downloads/busybox-1.38.0.tar.bz2
+  SHA-256 34f9ea6ff8636f2c9241153b9114eefa9e65674a45318ae1ef95bb5f31c53bb2
+  defconfig, CONFIG_STATIC=y, off: LOADFONT SETFONT CONSPY HOSTID ADJTIMEX ETHER_WAKE FEATURE_UTMP FEATURE_WTMP FEATURE_SU_CHECKS_SHELLS FSCK_MINIX MKFS_MINIX IPCS IPCRM SWAPON SWAPOFF TC
+  built to be reproducible; banner date from BUSYBOX_EPOCH=1778630400
+
+libtalloc.a, linked into libproot.so
+  https://www.samba.org/ftp/talloc/talloc-2.4.4.tar.gz
+  SHA-256 55e47994018c13743485544e7206780ffbb3c8495e704a99636503e6e77abf59
+
+SHA-256 of the files:
+  a2ea5be8283868a9ff9481282192f52586b8191227c09bc9f4f9b4d7ebd4e5e3  libproot.so
+  e6b4e568bee4c1031a8450047cc43f4994f663ed114c2c84faa301d0c5eb8d45  libproot-loader.so
+  554d170d4ca23234574f25e20a4e55982c7f4dcae3088cd16f4f9b7c9da7b209  libbusybox.so

@@ -1,0 +1,102 @@
+# Linttix — Your Linux. Anywhere.
+
+A rootless Android app that runs a Debian ARM64 XFCE desktop under PRoot.
+
+```
+Kotlin + Jetpack Compose (Material 3)
+        │  binds to
+LinuxSessionService ── foreground, owns one PtySession
+        │  JNI (libpty_bridge.so)
+   pseudo-terminal ── execve
+libproot.so ──-0 --link2symlink──▶ files/rootfs/debian  ──▶ start-desktop ──▶ XFCE
+                                                              │
+                                        Termux:X11 (:xlorie)  │  or TigerVNC :1
+```
+
+| Piece | Where | What it does |
+| --- | --- | --- |
+| PTY bridge | `app/src/main/cpp/` | Forks a child on a pseudo-terminal from Kotlin. |
+| PRoot launcher | `core/ProotCommandBuilder.kt` | Builds the proot command line, bindings and environment. |
+| Rootfs manager | `core/RootfsManager.kt` | Downloads, verifies and unpacks Debian. |
+| Bootstrap | `app/src/main/assets/bootstrap-xfce.sh` | Installs XFCE inside the rootfs and writes `start-desktop`. |
+| Session service | `service/LinuxSessionService.kt` | Keeps the session alive in the foreground; streams its output. |
+| X server | `xlorie/` | Termux:X11 running in the app process; see its README. |
+
+## Build
+
+Requirements: JDK 17, Android SDK with platform 36, NDK `28.2.13676358`, CMake 3.22.1.
+The X server also needs git, patch, make, m4, python3 and a host C compiler.
+`local.properties` holds `sdk.dir` on each machine.
+
+```sh
+scripts/build-native-deps.sh        # once: PRoot, its loader and BusyBox for arm64
+scripts/build-xlorie-deps.sh        # once: Termux:X11 sources for libXlorie.so
+./gradlew :app:assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:testDebugUnitTest    # pure-logic unit tests
+```
+
+The app builds without the prebuilt PRoot executables, but it cannot do
+anything until they are in `app/src/main/jniLibs/arm64-v8a/`: the script
+puts them there and checks them (arm64, 16 KB alignment, dependencies).
+It needs the NDK, a host compiler and network access; see
+`app/src/main/jniLibs/README.md`.
+
+**Adding a source file?** The application id starts with `in`, which is a
+Kotlin keyword. Package and import lines have to escape it with backticks:
+
+```kotlin
+package `in`.vittix.linttix.ui
+import `in`.vittix.linttix.core.PtyBridge
+```
+
+## Using it
+
+1. Open the app. On first launch it asks for the notification permission:
+   the session runs as a foreground service and reports there.
+2. Pick a backend and download Debian (about 35 MB, verified by SHA-256).
+3. The rootfs is unpacked, then `bootstrap-xfce.sh` installs XFCE. Its
+   output is shown live.
+4. **Launch desktop** opens the desktop; **Open terminal** gives a rootfs
+   shell.
+
+The desktop keeps running when you leave the screen. **Stop** in the
+notification, or on the terminal screen, ends it.
+
+### Backends
+
+* **Termux:X11** draws inside the app, on display `:0`. If the screen stays
+  black or garbled, turn on **Legacy drawing** in the desktop toolbar and
+  force-stop the app once.
+* **TigerVNC** runs `vncserver :1` inside the rootfs on `127.0.0.1:5901`
+  with no password, reachable only from the phone itself. The desktop screen
+  hands that address to whichever VNC viewer is installed.
+
+## Android limits worth knowing
+
+**Phantom process killer (Android 12+).** The OS kills an app's child
+processes once there are more than about 32 of them, and XFCE gets close.
+A session that dies with `SIGKILL` is reported as *killed by signal 9*. To
+turn the limit off: Developer options → *Disable child process
+restrictions*, or
+
+```sh
+adb shell device_config put activity_manager max_phantom_processes 2147483647
+adb shell device_config set_sync_disabled_for_tests persistent
+adb shell settings put global settings_enable_monitor_phantom_procs false
+```
+
+**16 KB pages.** `libpty_bridge.so` is linked with 16 KB alignment for
+devices with 16 KB page sizes, and so are the prebuilt executables, which is
+why the project pins NDK r28. `scripts/build-native-deps.sh` checks every
+`LOAD` segment of them before installing.
+
+## Licences
+
+PRoot and BusyBox are GPLv2; talloc, linked into PRoot, is LGPLv3;
+Termux:X11 (`libXlorie.so`, built from
+[termux/termux-x11](https://github.com/termux/termux-x11) at
+`8560da9dcff85a97b63238f162474c1e9ef31824`, v1.03.03, and `LorieView.java`,
+adapted from it) is GPLv3, so the APK as a whole is distributed under the
+GPLv3; see `xlorie/README.md` for attribution and sources. An APK that ships them has to honour those licences;
+`app/src/main/jniLibs/README.md` says what that involves for the prebuilt
+executables.

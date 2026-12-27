@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status-bar icon, drawn as an alpha mask: white is shown, holes are not. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M4,3h16a2,2 0 0 1 2,2v12a2,2 0 0 1 -2,2H4a2,2 0 0 1 -2,-2V5a2,2 0 0 1 2,-2zM7,7.5l4,4 -4,4 1.6,0 4,-4 -4,-4zM13,15h5v1.5h-5z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M8,20.5h8v1.5h-8z" />
+</vector>

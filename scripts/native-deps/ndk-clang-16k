@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# NDK clang that adds 16 KB page alignment to every link step, whatever the
+# build system calls its own linker flags.
+#
+# PRoot links its loader through LOADER_LDFLAGS and drops any LDFLAGS given
+# on the command line; BusyBox puts -static into the compiler flags and
+# treats LDFLAGS as its own. Passing the alignment in through either of those
+# loses something, so the wrapper adds it to whatever link it sees instead.
+#
+#   LINTTIX_REAL_CC   compiler to run
+#   LINTTIX_LIBPATH   optional library directory to search on links
+set -euo pipefail
+
+link=1
+for arg in "$@"; do
+    case "$arg" in
+        -c|-E|-S|-M|-MM) link=0 ;;
+    esac
+done
+
+extra=()
+if [ "$link" = 1 ]; then
+    extra+=(-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384)
+    if [ -n "${LINTTIX_LIBPATH:-}" ]; then
+        extra+=("-L${LINTTIX_LIBPATH}")
+    fi
+fi
+
+exec "$LINTTIX_REAL_CC" "$@" ${extra[@]+"${extra[@]}"}

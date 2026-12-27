@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Linttix</string>
+
+    <!-- Persistent notification -->
+    <string name="notification_channel">Linux session</string>
+    <string name="notification_idle">No session running</string>
+    <string name="notification_shell">Shell running</string>
+    <string name="notification_desktop">Desktop session running</string>
+    <string name="notification_setup">Setting up the desktop</string>
+    <string name="notification_stop">Stop</string>
+
+    <!-- Setup wizard -->
+    <string name="setup_title">Setup</string>
+    <string name="setup_welcome">Your Linux. Anywhere.\nA Debian desktop, running inside this app.</string>
+    <string name="backend_x11">Termux:X11</string>
+    <string name="backend_x11_detail">Embedded X server. Smoothest, draws inside the app.</string>
+    <string name="backend_vnc">TigerVNC</string>
+    <string name="backend_vnc_detail">VNC server inside the rootfs, viewed with any VNC app on localhost.</string>
+    <string name="setup_download">Download Debian</string>
+    <string name="setup_run_bootstrap">Set up XFCE for %1$s</string>
+    <string name="setup_downloading">Downloading Debian</string>
+    <string name="setup_verifying">Verifying</string>
+    <string name="setup_extracting">Unpacking</string>
+    <string name="setup_bootstrapping">Installing XFCE</string>
+    <string name="setup_done">Ready</string>
+    <string name="setup_done_detail">XFCE is set up for %1$s.</string>
+    <string name="setup_failed">Something went wrong</string>
+    <string name="retry">Retry</string>
+    <string name="launch_desktop">Launch desktop</string>
+    <string name="open_terminal">Open terminal</string>
+
+    <!-- Terminal -->
+    <string name="terminal_title">Terminal</string>
+    <string name="terminal_command_hint">Type a command</string>
+    <string name="status_idle">No session running</string>
+    <string name="status_running">Running (pid %1$d)</string>
+    <string name="status_shell_running">Shell running (pid %1$d)</string>
+    <string name="status_desktop_running">Desktop running (pid %1$d)</string>
+    <string name="status_setup_running">Setting up the desktop (pid %1$d)</string>
+    <string name="status_exited">Session ended with exit code %1$d</string>
+    <string name="status_killed">Killed by signal %1$d</string>
+    <string name="start_shell">Start shell</string>
+    <string name="stop">Stop</string>
+    <string name="show_desktop">Show desktop</string>
+    <string name="view_log">View log</string>
+
+    <!-- Desktop -->
+    <string name="restart_desktop">Restart desktop</string>
+    <string name="key_keyboard">Keyboard</string>
+    <string name="legacy_drawing">Legacy drawing</string>
+    <string name="legacy_drawing_restart">Takes effect after Linttix is force-stopped and opened again.</string>
+    <string name="vnc_title">XFCE over VNC</string>
+    <string name="vnc_running">TigerVNC is serving the desktop on 127.0.0.1:%1$d.</string>
+    <string name="vnc_idle">The desktop is not running.</string>
+    <string name="vnc_open_viewer">Open in VNC viewer</string>
+    <string name="vnc_no_viewer">No app installed can open VNC links.</string>
+</resources>

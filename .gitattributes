@@ -1,0 +1,3 @@
+# Windows scripts need CRLF; patches must stay byte for byte.
+*.bat text eol=crlf
+*.patch -text
