@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,11 +18,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -54,6 +57,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.vittix.linttix.R
 import `in`.vittix.linttix.core.DesktopBackend
+import `in`.vittix.linttix.core.Distro
 import `in`.vittix.linttix.core.PhoneStorage
 import `in`.vittix.linttix.core.SetupProblem
 import `in`.vittix.linttix.core.SetupProgress
@@ -88,6 +92,7 @@ fun SetupWizardScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            if (!state.isBusy) DistroSelector(state, viewModel::selectDistro)
             when (state.step) {
                 SetupStep.CHOOSE_BACKEND, SetupStep.NEEDS_BOOTSTRAP -> {
                     Text(stringResource(R.string.setup_welcome), style = MaterialTheme.typography.titleMedium)
@@ -102,7 +107,7 @@ fun SetupWizardScreen(
                     }
                     if (state.step == SetupStep.CHOOSE_BACKEND) {
                         Button(onClick = viewModel::startInstall, enabled = state.missingBinaries.isEmpty()) {
-                            Text(stringResource(R.string.setup_download))
+                            Text(stringResource(R.string.setup_download, state.distro.label))
                         }
                     } else {
                         Button(
@@ -202,6 +207,23 @@ private fun Details(console: List<String>, modifier: Modifier = Modifier) {
                 Text(stringResource(if (shown) R.string.setup_hide_details else R.string.setup_show_details))
             }
             if (shown) Console(SetupProgress.readable(console), Modifier.weight(1f))
+        }
+    }
+}
+
+/** One chip per system; a tick marks those already downloaded. */
+@Composable
+private fun DistroSelector(state: SetupUiState, onSelect: (Distro) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        for (distro in Distro.entries) {
+            FilterChip(
+                selected = distro == state.distro,
+                onClick = { onSelect(distro) },
+                label = { Text(if (distro in state.installed) "${distro.label} ✓" else distro.label) },
+            )
         }
     }
 }

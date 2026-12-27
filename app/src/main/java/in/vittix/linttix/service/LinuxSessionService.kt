@@ -474,8 +474,8 @@ class LinuxSessionService : Service() {
         /** A login shell in the rootfs. */
         fun shellRequest(backend: DesktopBackend): SessionRequest = SessionRequest(
             kind = SessionKind.SHELL,
-            command = listOf("/bin/bash", "--login"),
-            environment = mapOf("SHELL" to "/bin/bash"),
+            // Alpine has no bash until the setup has installed it.
+            command = listOf("/bin/sh", "-c", "if [ -x /bin/bash ]; then export SHELL=/bin/bash; exec /bin/bash --login; fi; exec /bin/sh -l"),
             display = backend.display,
         )
 

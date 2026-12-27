@@ -26,6 +26,15 @@ class SetupProgressTest {
     }
 
     @Test
+    fun `counted installs of apk and dnf move the bar`() {
+        val packages = start.after(listOf("@@linttix packages"))
+        for (line in listOf("(50/100) Installing xfwm4 (4.20)", "[ 50/100] Installing xfwm4-0:4.20")) {
+            val installing = packages.after(listOf(line))
+            assertEquals(line, SetupStage.INSTALL_PACKAGES, installing.stage)
+        }
+    }
+
+    @Test
     fun `progress never goes backwards`() {
         val installing = start.after(listOf("@@linttix packages", "pmstatus:a:80:Setting up a"))
         assertEquals(installing, installing.after(listOf("@@linttix lists", "dlstatus:1:5:again")))

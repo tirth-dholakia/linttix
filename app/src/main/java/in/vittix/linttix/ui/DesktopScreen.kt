@@ -370,6 +370,7 @@ private fun Toolbar(
                 }
                 OutlinedButton(onClick = onOpenTerminal) { Text(stringResource(R.string.view_log)) }
                 Spacer(Modifier.weight(1f))
+                Text(distroName(), style = MaterialTheme.typography.labelLarge)
                 HelpButton()
                 TextButton(onClick = onOpenSetup) { Text(stringResource(R.string.setup_title)) }
             }
@@ -404,7 +405,10 @@ private fun VncPane(
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(stringResource(R.string.vnc_title), style = MaterialTheme.typography.titleLarge)
+        Text(
+            stringResource(R.string.title_with_distro, stringResource(R.string.vnc_title), distroName()),
+            style = MaterialTheme.typography.titleLarge,
+        )
         Text(
             text = when {
                 running -> stringResource(R.string.vnc_running, port)

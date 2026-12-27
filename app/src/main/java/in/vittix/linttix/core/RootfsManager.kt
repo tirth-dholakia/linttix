@@ -13,6 +13,8 @@ import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.security.MessageDigest
 import kotlin.concurrent.thread
 import kotlin.coroutines.resume
@@ -30,7 +32,7 @@ sealed interface InstallProgress {
 }
 
 /**
- * Puts a Debian rootfs in place and keeps track of what is installed.
+ * Puts the rootfs of each [Distro] in place and keeps track of what is installed.
  *
  * Nothing here runs a shell inside the rootfs; [in.vittix.linttix.service.LinuxSessionService]
  * does that. Extraction does go through proot, see [ProotCommandBuilder.extractCommand].
@@ -38,11 +40,15 @@ sealed interface InstallProgress {
 class RootfsManager(private val context: Context) {
     private val proot = ProotCommandBuilder(context)
 
-    val rootfsDir: File get() = File(context.filesDir, "rootfs/debian")
-    private val stagingDir: File get() = File(context.filesDir, "rootfs/debian.tmp")
+    private val settings = Settings(context)
+
+    /** The rootfs of the distro chosen now. */
+    val rootfsDir: File get() = directory(settings.readDistro())
+
+    private fun directory(distro: Distro) = File(context.filesDir, "rootfs/${distro.id}")
     private val downloadDir: File get() = File(context.cacheDir, "rootfs")
 
-    fun isInstalled(): Boolean = isRootfsComplete(rootfsDir)
+    fun isInstalled(distro: Distro = settings.readDistro()): Boolean = isRootfsComplete(directory(distro))
 
     fun missingBinaries(): List<String> = proot.missingBinaries()
 
@@ -57,16 +63,16 @@ class RootfsManager(private val context: Context) {
      * The rootfs appears at [rootfsDir] in one rename or not at all. Collect
      * in a cancellable scope to stop a download in flight.
      */
-    fun install(
-        url: String = DEFAULT_ROOTFS_URL,
-        sha256: String? = DEFAULT_ROOTFS_SHA256,
-    ): Flow<InstallProgress> = flow {
-        val archive = File(downloadDir, "rootfs.tar.xz")
-        download(url, archive, sha256)
+    fun install(distro: Distro = settings.readDistro()): Flow<InstallProgress> = flow {
+        val archive = File(downloadDir, "${distro.id}.tar.xz")
+        val target = directory(distro)
+        val staging = File(target.parentFile, "${distro.id}.tmp")
+        download(distro.url, archive, distro.sha256)
         emit(InstallProgress.Extracting)
-        extract(archive, stagingDir)
-        publish(stagingDir, rootfsDir)
-        emit(InstallProgress.Completed(rootfsDir))
+        extract(archive, staging)
+        publish(staging, target)
+        archive.delete()
+        emit(InstallProgress.Completed(target))
     }.flowOn(Dispatchers.IO).catch { cause ->
         emit(InstallProgress.Failed(cause.message ?: cause.toString(), cause))
     }
@@ -83,7 +89,7 @@ class RootfsManager(private val context: Context) {
 
     /** The guest command that sets the rootfs up for [backend]. Run it through the session service. */
     fun bootstrapCommand(backend: DesktopBackend): List<String> =
-        listOf("/bin/bash", "/tmp/$BOOTSTRAP_SCRIPT", backend.mode)
+        listOf("/bin/sh", "/tmp/$BOOTSTRAP_SCRIPT", backend.mode)
 
     private suspend fun FlowCollector<InstallProgress>.download(url: String, target: File, sha256: String?) {
         downloadDir.mkdirs()
@@ -201,14 +207,6 @@ class RootfsManager(private val context: Context) {
         }
 
     companion object {
-        /**
-         * Debian trixie for aarch64, as proot-distro ships it: built for PRoot
-         * on Android, with one top-level directory and public checksums.
-         */
-        const val DEFAULT_ROOTFS_URL =
-            "https://github.com/termux/proot-distro/releases/download/v4.29.0/debian-trixie-aarch64-pd-v4.29.0.tar.xz"
-        const val DEFAULT_ROOTFS_SHA256 = "3834a11cbc6496935760bdc20cca7e2c25724d0cd8f5e4926da8fd5ca1857918"
-
         /** Bundled in assets; copied into the rootfs's `/tmp` before it runs. */
         const val BOOTSTRAP_SCRIPT = "bootstrap-xfce.sh"
 
@@ -228,7 +226,10 @@ class RootfsManager(private val context: Context) {
         private const val TAIL_LINES = 15
 
         private fun isRootfsComplete(dir: File): Boolean =
-            File(dir, "etc").isDirectory && File(dir, "usr/bin/env").isFile && File(dir, "bin/bash").exists()
+            File(dir, "etc").isDirectory && isPresent(File(dir, "usr/bin/env")) && isPresent(File(dir, "bin/sh"))
+
+        /** Without following links: an absolute one points inside the guest, not the phone. */
+        private fun isPresent(file: File): Boolean = Files.exists(file.toPath(), LinkOption.NOFOLLOW_LINKS)
 
         private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
     }

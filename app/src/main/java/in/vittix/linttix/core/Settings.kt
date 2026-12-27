@@ -10,6 +10,13 @@ class Settings(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val backendState = MutableStateFlow(readBackend())
 
+    /** The system which setup, the terminal and the desktop act on. */
+    fun readDistro(): Distro = Distro.fromId(prefs.getString(KEY_DISTRO, null))
+
+    fun setDistro(distro: Distro) {
+        prefs.edit().putString(KEY_DISTRO, distro.id).apply()
+    }
+
     /** The backend the desktop was last set up for, as a live value. */
     val backend: StateFlow<DesktopBackend> = backendState.asStateFlow()
 
@@ -43,6 +50,7 @@ class Settings(context: Context) {
         private const val KEY_DISPLAY_SCALE = "x11_display_scale"
 
         const val PREFS_NAME = "linttix"
+        const val KEY_DISTRO = "distro"
         const val KEY_BACKEND = "desktop_backend"
         const val KEY_LEGACY_DRAWING = "x11_legacy_drawing"
     }

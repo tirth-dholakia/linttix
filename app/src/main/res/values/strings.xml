@@ -12,14 +12,14 @@
 
     <!-- Setup wizard -->
     <string name="setup_title">Setup</string>
-    <string name="setup_welcome">Your Linux. Anywhere.\nA Debian desktop, running inside this app.</string>
+    <string name="setup_welcome">Your Linux. Anywhere.\nA Linux desktop, running inside this app.</string>
     <string name="backend_x11">Termux:X11</string>
     <string name="backend_x11_detail">Embedded X server. Smoothest, draws inside the app.</string>
     <string name="backend_vnc">TigerVNC</string>
     <string name="backend_vnc_detail">VNC server inside the rootfs, viewed with any VNC app on localhost.</string>
-    <string name="setup_download">Download Debian</string>
+    <string name="setup_download">Download %1$s</string>
     <string name="setup_run_bootstrap">Set up XFCE for %1$s</string>
-    <string name="setup_downloading">Download Debian</string>
+    <string name="setup_downloading">Download Linux</string>
         <string name="setup_extracting">Unpack it</string>
     <string name="setup_bootstrapping">Install the desktop</string>
     <string name="setup_lists">Check for packages</string>
@@ -73,13 +73,13 @@
     <string name="help">Help</string>
     <string name="help_close">Close</string>
     <string name="help_start_title">Getting started</string>
-    <string name="help_start_body">1. On Setup, keep \"Termux:X11\" selected and start the install. Use Wi-Fi, keep about 2 GB free and plug in the phone.\n2. Keep Linttix open until setup says it is done.\n3. Tap Launch desktop.\n\nThe desktop keeps running when you leave the app. To end it, tap Stop in the notification or on the terminal screen.</string>
+    <string name="help_start_body">1. On Setup, pick a system (Debian is the safest choice) and keep \"Termux:X11\" selected and start the install. Use Wi-Fi, keep about 2 GB free and plug in the phone.\n2. Keep Linttix open until setup says it is done.\n3. Tap Launch desktop.\n\nThe desktop keeps running when you leave the app. To end it, tap Stop in the notification or on the terminal screen.</string>
     <string name="help_touch_title">Touch and mouse</string>
     <string name="help_touch_body">The screen works like a laptop touchpad:\n\n• Drag one finger: move the pointer\n• Tap: left click\n• Tap two fingers: right click\n• Drag two fingers: scroll\n• Tap, then drag: hold the button, to drag things\n\nA USB or Bluetooth mouse works too.</string>
     <string name="help_keys_title">Keyboard and toolbar</string>
     <string name="help_keys_body">Keyboard shows or hides the phone keyboard.\n\nCTRL, ALT, SHIFT and SUPER stay held until you tap them again. For Ctrl+C: tap CTRL, type c, tap CTRL.\n\nSwipe the two toolbar rows sideways to reach all the keys, including F1 to F12.\n\nZoom changes how large everything is drawn.</string>
     <string name="help_apps_title">Installing apps</string>
-    <string name="help_apps_body">Open Terminal in the XFCE desktop and type, for example:\n\napt-get update\napt-get install -y firefox-esr\n\nOther names to try: mousepad (text editor), vlc (video), libreoffice (office).</string>
+    <string name="help_apps_body">Open Terminal in the XFCE desktop and type, for example:\n\nDebian, Ubuntu: apt-get install -y mousepad\nArch: pacman -S mousepad\nAlpine: apk add mousepad\nFedora: dnf install mousepad\n\nOther names to try: mousepad (text editor), vlc (video), libreoffice (office).</string>
     <string name="help_files_title">Phone files</string>
     <string name="help_files_body">On the Setup screen, tap \"Allow access to phone files\". Restart the desktop, then open the Phone folder.\n\nEverything running in Linux can then read and change your phone files.</string>
     <string name="help_sound_title">Sound</string>
@@ -87,5 +87,6 @@
     <string name="help_trouble_title">Problems and fixes</string>
     <string name="help_trouble_body">Setup stopped: check the internet connection and free space, then tap Retry.\n\nDesktop broken: Setup, then \"Repair desktop\".\n\nBlack or garbled screen: turn on \"Legacy drawing\" in the toolbar, then force stop Linttix and open it again.\n\n\"Killed by signal 9\": Android limits background processes. On Android 12 or newer, turn on \"Disable child process restrictions\" in Developer options, if your phone has it.\n\nThe terminal screen of the app shows plain text only. For programs such as nano or htop, use Terminal inside XFCE.</string>
     <string name="help_about_title">About</string>
-    <string name="help_about_body">Linttix runs Debian Linux without root, using PRoot. The display uses Termux:X11.\n\nLinttix is free software under the GNU GPL, version 3 or later, and comes with no warranty.</string>
+    <string name="help_about_body">Linttix runs Linux without root, using PRoot. The display uses Termux:X11.\n\nLinttix is free software under the GNU GPL, version 3 or later, and comes with no warranty.</string>
+    <string name="title_with_distro">%1$s · %2$s</string>
 </resources>

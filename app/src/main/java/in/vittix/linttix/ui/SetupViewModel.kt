@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import `in`.vittix.linttix.core.DesktopBackend
+import `in`.vittix.linttix.core.Distro
 import `in`.vittix.linttix.core.InstallProgress
 import `in`.vittix.linttix.core.RootfsManager
 import `in`.vittix.linttix.core.Settings
@@ -44,6 +45,8 @@ enum class SetupStep {
 }
 
 data class SetupUiState(
+    val distro: Distro = Distro.DEBIAN,
+    val installed: Set<Distro> = emptySet(),
     val backend: DesktopBackend = DesktopBackend.X11,
     val step: SetupStep = SetupStep.CHOOSE_BACKEND,
     /** How far the running setup has got. */
@@ -75,7 +78,7 @@ class SetupViewModel(application: Application) : ViewModel() {
     private val settings = Settings(application)
 
     private val serviceState = MutableStateFlow<LinuxSessionService?>(null)
-    private val mutableUi = MutableStateFlow(SetupUiState(backend = settings.readBackend()))
+    private val mutableUi = MutableStateFlow(SetupUiState(distro = settings.readDistro(), backend = settings.readBackend()))
     val ui: StateFlow<SetupUiState> = mutableUi.asStateFlow()
 
     private var retryAction: (() -> Unit)? = null
@@ -99,9 +102,21 @@ class SetupViewModel(application: Application) : ViewModel() {
         if (!mutableUi.value.isBusy && mutableUi.value.step != SetupStep.FAILED) refresh()
     }
 
+    /** Switches which system everything acts on; a session of the old one is ended. */
+    fun selectDistro(distro: Distro) {
+        if (mutableUi.value.isBusy || distro == mutableUi.value.distro) return
+        serviceState.value?.stopSession()
+        settings.setDistro(distro)
+        mutableUi.update {
+            SetupUiState(distro = distro, installed = it.installed, backend = it.backend, step = it.step)
+        }
+        refresh()
+    }
+
     fun selectBackend(backend: DesktopBackend) {
         settings.setBackend(backend)
         mutableUi.update { it.copy(backend = backend, error = null) }
+        refresh()
     }
 
     /** Download, verify and unpack the rootfs; the bootstrap follows on its own. */
@@ -187,6 +202,8 @@ class SetupViewModel(application: Application) : ViewModel() {
             }
             mutableUi.update {
                 it.copy(
+                    distro = settings.readDistro(),
+                    installed = Distro.entries.filter(rootfs::isInstalled).toSet(),
                     backend = backend,
                     step = step,
                     statusLine = null,

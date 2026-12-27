@@ -82,7 +82,7 @@ fun TerminalScreen(
     val running = state is SessionState.RUNNING
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text(stringResource(R.string.terminal_title)) }, actions = { HelpButton() }) },
+        topBar = { TopAppBar(title = { Text(stringResource(R.string.title_with_distro, stringResource(R.string.terminal_title), distroName())) }, actions = { HelpButton() }) },
     ) { innerPadding ->
         Column(
             modifier = Modifier

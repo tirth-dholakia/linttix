@@ -32,6 +32,14 @@ libproot.so ──-0 --link2symlink──▶ files/rootfs/debian  ──▶ star
 | Session service | `service/LinuxSessionService.kt` | Keeps the session alive in the foreground; streams its output. |
 | X server | `xlorie/` | Termux:X11 running in the app process; see its README. |
 
+## Distributions
+
+Debian, Ubuntu 24.04, Arch, Alpine and Fedora can be installed side by side,
+each in `files/rootfs/<id>`; the chips on the setup screen switch between them.
+The downloads are proot-distro's, pinned by SHA-256 in `core/Distro.kt`. The
+setup script has been run for all but Debian in x86 containers; only Debian has
+been run on a phone.
+
 ## Build
 
 Requirements: JDK 17, Android SDK with platform 36, NDK `28.2.13676358`, CMake 3.22.1.

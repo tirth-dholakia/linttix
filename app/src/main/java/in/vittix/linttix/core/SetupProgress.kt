@@ -28,7 +28,7 @@ data class SetupProgress(
                 else -> this
             }
         }
-        val status = APT_STATUS.find(line) ?: return this
+        val status = APT_STATUS.find(line) ?: return counted(line)
         val (kind, percent, message) = status.destructured
         val done = (percent.toFloatOrNull() ?: return this).coerceIn(0f, 100f) / 100f
         return when {
@@ -39,11 +39,20 @@ data class SetupProgress(
         }
     }
 
+    /** apk and dnf count what they install instead: `(3/200) Installing …`, `[ 3/200] …`. */
+    private fun counted(line: String): SetupProgress {
+        if (stage < SetupStage.FETCH_PACKAGES || stage == SetupStage.FINISH) return this
+        val (index, total, message) = COUNTED.find(line)?.destructured ?: return this
+        val done = (index.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+        return advance(SetupStage.INSTALL_PACKAGES, INSTALL_AT + done * (FINISH_AT - INSTALL_AT), message)
+    }
+
     private fun advance(to: SetupStage, at: Float, message: String?): SetupProgress =
         if (to < stage) this else SetupProgress(to, maxOf(fraction, at), message)
 
     companion object {
         private const val MARKER = "@@linttix "
+        private val COUNTED = Regex("""^\s*[(\[]\s*(\d+)/\s*([1-9]\d*)[)\]]\s+((?:Installing|Upgrading|installing|upgrading).*)$""")
         private val APT_STATUS = Regex("""^(dlstatus|pmstatus):.*?:(\d+(?:\.\d+)?):(.*)$""")
 
         // Shares of the overall bar, roughly in proportion to the time each takes on a phone.
@@ -70,7 +79,7 @@ enum class SetupProblem {
             val tail = lines.takeLast(40)
             return when {
                 tail.any { "No space left on device" in it || "not enough free space" in it } -> STORAGE
-                tail.any { "Temporary failure resolving" in it || "Could not resolve" in it || "Failed to fetch" in it } -> NETWORK
+                tail.any { "Temporary failure resolving" in it || "temporary error" in it || "failed retrieving file" in it || "Could not resolve" in it || "Failed to fetch" in it } -> NETWORK
                 else -> null
             }
         }

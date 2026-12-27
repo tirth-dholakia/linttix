@@ -126,10 +126,11 @@ private fun LinttixApp(serviceFlow: StateFlow<LinuxSessionService?>, settings: S
     val output by (service?.output ?: noOutput).collectAsStateWithLifecycle()
     val request by (service?.request ?: noRequest).collectAsStateWithLifecycle()
 
-    // Re-checked whenever a session ends: a finished setup changes the answer.
-    val canLaunchDesktop = remember(backend, sessionState, request) { rootfs.isBootstrapped(backend) }
-
     var screenName by rememberSaveable { mutableStateOf<String?>(null) }
+
+    // Re-checked whenever a session ends or the screen changes: setup changes the answer.
+    val canLaunchDesktop = remember(backend, sessionState, request, screenName) { rootfs.isBootstrapped(backend) }
+
     val screen = screenName?.let { saved -> Screen.entries.firstOrNull { it.name == saved } }
         ?: if (canLaunchDesktop) Screen.TERMINAL else Screen.SETUP
 
