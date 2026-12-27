@@ -79,7 +79,7 @@ fun SetupWizardScreen(
     val state by viewModel.ui.collectAsStateWithLifecycle()
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text(stringResource(R.string.setup_title)) }) },
+        topBar = { TopAppBar(title = { Text(stringResource(R.string.setup_title)) }, actions = { HelpButton() }) },
     ) { innerPadding ->
         Column(
             modifier = Modifier

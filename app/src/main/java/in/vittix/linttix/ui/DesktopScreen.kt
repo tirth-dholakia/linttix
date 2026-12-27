@@ -370,6 +370,7 @@ private fun Toolbar(
                 }
                 OutlinedButton(onClick = onOpenTerminal) { Text(stringResource(R.string.view_log)) }
                 Spacer(Modifier.weight(1f))
+                HelpButton()
                 TextButton(onClick = onOpenSetup) { Text(stringResource(R.string.setup_title)) }
             }
         }
@@ -423,6 +424,7 @@ private fun VncPane(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = onOpenTerminal) { Text(stringResource(R.string.view_log)) }
             TextButton(onClick = onOpenSetup) { Text(stringResource(R.string.setup_title)) }
+            HelpButton()
         }
     }
 }
