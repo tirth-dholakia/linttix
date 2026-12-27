@@ -8,7 +8,10 @@
 #   x11  the desktop is drawn by Linttix's embedded X server (DISPLAY=:0)
 #   vnc  TigerVNC serves the desktop on 127.0.0.1:5901 (DISPLAY=:1)
 #
-# It is safe to run again: packages already installed are skipped.
+# It is safe to run again: packages already installed are skipped, and an
+# interrupted install is finished first.
+#
+# "@@linttix <stage>" lines and apt's status lines drive the app's progress bar.
 
 set -euo pipefail
 
@@ -24,6 +27,7 @@ XFWM4_CONF=/root/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml
 XDG_RUNTIME_DIR=/tmp/runtime-dir
 
 log() { printf '\n\033[1;32m[linttix]\033[0m %s\n' "$*"; }
+stage() { printf '@@linttix %s\n' "$1"; }
 
 [ -f /etc/debian_version ] || { echo "linttix: this is not a Debian rootfs" >&2; exit 1; }
 
@@ -35,8 +39,14 @@ if [ ! -e /usr/sbin/policy-rc.d ]; then
     chmod +x /usr/sbin/policy-rc.d
 fi
 
+APT=(apt-get -o Acquire::Retries=3)
+
+stage lists
+# A setup which was stopped halfway leaves packages unconfigured, and apt refuses to go on.
+dpkg --configure -a
+
 log "Updating package lists"
-apt-get update
+"${APT[@]}" update
 
 PACKAGES=(
     xfce4
@@ -51,9 +61,11 @@ PACKAGES=(
 )
 [ "$MODE" = vnc ] && PACKAGES+=(tigervnc-standalone-server)
 
+stage packages
 log "Installing XFCE (${PACKAGES[*]})"
-apt-get install -y --no-install-recommends "${PACKAGES[@]}"
+"${APT[@]}" -o APT::Status-Fd=1 install -y --no-install-recommends "${PACKAGES[@]}"
 
+stage finish
 log "Removing screen lockers and the screensaver"
 apt-get purge -y xfce4-screensaver light-locker || true
 

@@ -1,12 +1,14 @@
 package `in`.vittix.linttix.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
@@ -22,20 +24,30 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.vittix.linttix.R
 import `in`.vittix.linttix.core.DesktopBackend
+import `in`.vittix.linttix.core.SetupProblem
+import `in`.vittix.linttix.core.SetupProgress
+import `in`.vittix.linttix.core.SetupStage
 import `in`.vittix.linttix.service.LinuxSessionService
 
 /**
@@ -70,6 +82,11 @@ fun SetupWizardScreen(
                 SetupStep.CHOOSE_BACKEND, SetupStep.NEEDS_BOOTSTRAP -> {
                     Text(stringResource(R.string.setup_welcome), style = MaterialTheme.typography.titleMedium)
                     BackendSelector(selected = state.backend, onSelect = viewModel::selectBackend)
+                    Text(stringResource(R.string.setup_requirements), style = MaterialTheme.typography.bodyMedium)
+                    state.statusLine?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    if (state.lowStorage) {
+                        Text(stringResource(R.string.setup_low_storage), color = MaterialTheme.colorScheme.error)
+                    }
                     if (state.missingBinaries.isNotEmpty()) {
                         ErrorCard(missingBinariesMessage(state.missingBinaries))
                     }
@@ -89,33 +106,64 @@ fun SetupWizardScreen(
                 }
 
                 SetupStep.DOWNLOADING, SetupStep.VERIFYING, SetupStep.EXTRACTING, SetupStep.BOOTSTRAPPING -> {
+                    KeepScreenOn()
                     StepProgress(state)
-                    if (state.step == SetupStep.BOOTSTRAPPING) {
-                        Console(state.console, Modifier.weight(1f))
-                    } else {
-                        Spacer(Modifier.weight(1f))
-                    }
+                    Text(
+                        stringResource(R.string.setup_keep_open),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Details(state.console, Modifier.weight(1f))
+                    OutlinedButton(onClick = viewModel::cancel) { Text(stringResource(R.string.setup_cancel)) }
                 }
 
                 SetupStep.READY -> {
                     Text(stringResource(R.string.setup_done), style = MaterialTheme.typography.titleMedium)
                     Text(stringResource(R.string.setup_done_detail, state.backend.title()))
                     Spacer(Modifier.weight(1f))
-                    Button(onClick = onLaunchDesktop) { Text(stringResource(R.string.launch_desktop)) }
+                    Button(onClick = onLaunchDesktop, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.launch_desktop))
+                    }
                     OutlinedButton(onClick = onOpenTerminal) { Text(stringResource(R.string.open_terminal)) }
+                    TextButton(onClick = viewModel::startBootstrap) { Text(stringResource(R.string.setup_repair)) }
                 }
 
                 SetupStep.FAILED -> {
-                    ErrorCard(state.error ?: stringResource(R.string.setup_failed))
-                    if (state.console.isNotEmpty()) {
-                        Console(state.console, Modifier.weight(1f))
-                    } else {
-                        Spacer(Modifier.weight(1f))
+                    val advice = when (state.problem) {
+                        SetupProblem.NETWORK -> stringResource(R.string.setup_problem_network)
+                        SetupProblem.STORAGE -> stringResource(R.string.setup_problem_storage)
+                        null -> null
                     }
-                    Button(onClick = viewModel::retry) { Text(stringResource(R.string.retry)) }
+                    ErrorCard(listOfNotNull(advice, state.error).joinToString("\n\n").ifEmpty { stringResource(R.string.setup_failed) })
+                    Details(state.console, Modifier.weight(1f))
+                    Button(onClick = viewModel::retry, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.retry)) }
                     OutlinedButton(onClick = onOpenTerminal) { Text(stringResource(R.string.open_terminal)) }
                 }
             }
+        }
+    }
+}
+
+/** A long setup stalls if the phone goes to sleep. */
+@Composable
+private fun KeepScreenOn() {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
+}
+
+/** The raw output, for whoever wants it; takes [modifier]'s space either way. */
+@Composable
+private fun Details(console: List<String>, modifier: Modifier = Modifier) {
+    var shown by rememberSaveable { mutableStateOf(false) }
+    Column(modifier) {
+        if (console.isNotEmpty()) {
+            TextButton(onClick = { shown = !shown }) {
+                Text(stringResource(if (shown) R.string.setup_hide_details else R.string.setup_show_details))
+            }
+            if (shown) Console(SetupProgress.readable(console), Modifier.weight(1f))
         }
     }
 }
@@ -156,30 +204,52 @@ private fun BackendSelector(selected: DesktopBackend, onSelect: (DesktopBackend)
     }
 }
 
+/** One bar for the whole setup, and the steps with the current one marked. */
 @Composable
 private fun StepProgress(state: SetupUiState) {
+    val progress = state.progress
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        val progress = state.progress
-        if (progress != null) {
-            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-        } else {
-            CircularProgressIndicator()
-        }
         Text(
-            when (state.step) {
-                SetupStep.DOWNLOADING -> stringResource(R.string.setup_downloading)
-                SetupStep.VERIFYING -> stringResource(R.string.setup_verifying)
-                SetupStep.EXTRACTING -> stringResource(R.string.setup_extracting)
-                else -> stringResource(R.string.setup_bootstrapping)
-            },
-            style = MaterialTheme.typography.titleMedium,
+            stringResource(R.string.setup_percent, (progress.fraction * 100).toInt()),
+            style = MaterialTheme.typography.headlineMedium,
         )
-        val statusLine = state.statusLine
-        if (!statusLine.isNullOrEmpty()) {
-            Text(statusLine, style = MaterialTheme.typography.bodyMedium)
+        LinearProgressIndicator(progress = { progress.fraction }, modifier = Modifier.fillMaxWidth())
+        for (stage in SetupStage.entries) {
+            val current = stage == progress.stage
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                    when {
+                        current -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        stage < progress.stage -> Text("✓", color = MaterialTheme.colorScheme.primary)
+                        else -> Text("○", color = MaterialTheme.colorScheme.outline)
+                    }
+                }
+                Text(
+                    stringResource(stage.label),
+                    modifier = Modifier.padding(start = 12.dp),
+                    style = if (current) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
+                )
+            }
         }
+        // Always one line, so that the layout does not jump as it changes.
+        Text(
+            (if (state.step == SetupStep.BOOTSTRAPPING) progress.detail else state.statusLine).orEmpty(),
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
+
+private val SetupStage.label: Int
+    get() = when (this) {
+        SetupStage.DOWNLOAD -> R.string.setup_downloading
+        SetupStage.UNPACK -> R.string.setup_extracting
+        SetupStage.PACKAGE_LISTS -> R.string.setup_lists
+        SetupStage.FETCH_PACKAGES -> R.string.setup_fetching
+        SetupStage.INSTALL_PACKAGES -> R.string.setup_bootstrapping
+        SetupStage.FINISH -> R.string.setup_finishing
+    }
 
 @Composable
 private fun ErrorCard(message: String) {

@@ -7,6 +7,9 @@ import `in`.vittix.linttix.core.DesktopBackend
 import `in`.vittix.linttix.core.InstallProgress
 import `in`.vittix.linttix.core.RootfsManager
 import `in`.vittix.linttix.core.Settings
+import `in`.vittix.linttix.core.SetupProblem
+import `in`.vittix.linttix.core.SetupProgress
+import `in`.vittix.linttix.core.SetupStage
 import `in`.vittix.linttix.service.LinuxSessionService
 import `in`.vittix.linttix.service.SessionKind
 import `in`.vittix.linttix.service.SessionRequest
@@ -14,6 +17,8 @@ import `in`.vittix.linttix.service.SessionState
 import java.io.IOException
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -41,8 +46,11 @@ enum class SetupStep {
 data class SetupUiState(
     val backend: DesktopBackend = DesktopBackend.X11,
     val step: SetupStep = SetupStep.CHOOSE_BACKEND,
-    /** 0..1, or null while an indeterminate step is running. */
-    val progress: Float? = null,
+    /** How far the running setup has got. */
+    val progress: SetupProgress = SetupProgress(),
+    /** A recognised cause of the failure, to put into words. */
+    val problem: SetupProblem? = null,
+    val lowStorage: Boolean = false,
     val statusLine: String? = null,
     /** Output of the setup session, as the terminal would show it. */
     val console: List<String> = emptyList(),
@@ -61,6 +69,8 @@ data class SetupUiState(
  */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class SetupViewModel(application: Application) : ViewModel() {
+    private val filesDir = application.filesDir
+    private var installJob: Job? = null
     private val rootfs = RootfsManager(application)
     private val settings = Settings(application)
 
@@ -103,7 +113,10 @@ class SetupViewModel(application: Application) : ViewModel() {
             fail(missingBinariesMessage(missing))
             return
         }
-        viewModelScope.launch {
+        mutableUi.update {
+            it.copy(step = SetupStep.DOWNLOADING, progress = SetupProgress(), statusLine = null, console = emptyList(), error = null)
+        }
+        installJob = viewModelScope.launch {
             rootfs.install().collect(::onInstallProgress)
         }
     }
@@ -122,7 +135,12 @@ class SetupViewModel(application: Application) : ViewModel() {
             fail("The session service is not connected yet. Try again in a moment.")
             return
         }
-        mutableUi.update { it.copy(step = SetupStep.BOOTSTRAPPING, progress = null, statusLine = null, error = null) }
+        // A run of its own (retry, repair) starts the bar again; one following an install carries on.
+        val progress = mutableUi.value.progress.takeIf { mutableUi.value.step == SetupStep.EXTRACTING }
+            ?: SetupProgress(SetupStage.PACKAGE_LISTS)
+        mutableUi.update {
+            it.copy(step = SetupStep.BOOTSTRAPPING, progress = progress, statusLine = null, console = emptyList(), error = null)
+        }
         viewModelScope.launch(Dispatchers.IO) {
             val backend = mutableUi.value.backend
             try {
@@ -138,6 +156,19 @@ class SetupViewModel(application: Application) : ViewModel() {
                     display = backend.display,
                 ),
             )
+        }
+    }
+
+    /** Stops the running setup. What has been installed so far is kept. */
+    fun cancel() {
+        if (mutableUi.value.step == SetupStep.BOOTSTRAPPING) {
+            serviceState.value?.stopSession()
+            return
+        }
+        viewModelScope.launch {
+            installJob?.cancelAndJoin()
+            mutableUi.update { it.copy(step = SetupStep.CHOOSE_BACKEND, statusLine = null) }
+            refresh()
         }
     }
 
@@ -158,9 +189,9 @@ class SetupViewModel(application: Application) : ViewModel() {
                 it.copy(
                     backend = backend,
                     step = step,
-                    progress = null,
                     statusLine = null,
                     error = null,
+                    lowStorage = step != SetupStep.READY && filesDir.usableSpace < MIN_FREE_BYTES,
                     missingBinaries = rootfs.missingBinaries(),
                 )
             }
@@ -171,10 +202,11 @@ class SetupViewModel(application: Application) : ViewModel() {
         when (progress) {
             is InstallProgress.Downloading -> {
                 val total = progress.totalBytes
+                val share = total?.let { progress.downloadedBytes.toFloat() / it * SetupProgress.UNPACK_AT } ?: 0f
                 mutableUi.update {
                     it.copy(
                         step = SetupStep.DOWNLOADING,
-                        progress = total?.let { totalBytes -> progress.downloadedBytes.toFloat() / totalBytes },
+                        progress = SetupProgress(SetupStage.DOWNLOAD, share),
                         statusLine = buildString {
                             append(formatBytes(progress.downloadedBytes))
                             append(" of ")
@@ -187,10 +219,14 @@ class SetupViewModel(application: Application) : ViewModel() {
                 }
             }
             InstallProgress.Verifying -> mutableUi.update {
-                it.copy(step = SetupStep.VERIFYING, progress = null, statusLine = "Verifying the checksum")
+                it.copy(step = SetupStep.VERIFYING, statusLine = "Verifying the checksum")
             }
             InstallProgress.Extracting -> mutableUi.update {
-                it.copy(step = SetupStep.EXTRACTING, progress = null, statusLine = "Unpacking Debian. This takes a few minutes.")
+                it.copy(
+                    step = SetupStep.EXTRACTING,
+                    progress = SetupProgress(SetupStage.UNPACK, SetupProgress.UNPACK_AT),
+                    statusLine = "This takes a few minutes.",
+                )
             }
             is InstallProgress.Completed -> runBootstrap()
             is InstallProgress.Failed -> fail(progress.message)
@@ -220,10 +256,10 @@ class SetupViewModel(application: Application) : ViewModel() {
 
         when (val state = snapshot.state) {
             is SessionState.RUNNING -> mutableUi.update {
-                it.copy(step = SetupStep.BOOTSTRAPPING, progress = null, statusLine = null, console = snapshot.output)
+                it.copy(step = SetupStep.BOOTSTRAPPING, progress = it.progress.after(snapshot.output), console = snapshot.output)
             }
             SessionState.IDLE -> mutableUi.update {
-                it.copy(step = SetupStep.NEEDS_BOOTSTRAP, progress = null, console = snapshot.output, statusLine = "Setup was stopped.")
+                it.copy(step = SetupStep.NEEDS_BOOTSTRAP, console = snapshot.output, statusLine = "Setup was stopped.")
             }
             is SessionState.EXITED -> finishBootstrap(state.exitCode, snapshot.output)
             is SessionState.KILLED_BY_OS -> fail(describeKill(state.signal), snapshot.output)
@@ -234,9 +270,11 @@ class SetupViewModel(application: Application) : ViewModel() {
         viewModelScope.launch(Dispatchers.IO) {
             // The exit code alone is not trusted: the stamp is what the script writes last.
             val bootstrapped = exitCode == 0 && rootfs.isBootstrapped(mutableUi.value.backend)
+            // Another run may have started while the disk was being read.
+            if (serviceState.value?.sessionState?.value is SessionState.RUNNING) return@launch
             if (bootstrapped) {
                 mutableUi.update {
-                    it.copy(step = SetupStep.READY, console = console, error = null, statusLine = null, progress = null)
+                    it.copy(step = SetupStep.READY, console = console, error = null, statusLine = null)
                 }
             } else {
                 fail("Setup exited with code $exitCode.", console)
@@ -246,10 +284,19 @@ class SetupViewModel(application: Application) : ViewModel() {
 
     private fun fail(message: String, console: List<String> = mutableUi.value.console) {
         mutableUi.update {
-            it.copy(step = SetupStep.FAILED, error = message, console = console, progress = null, statusLine = null)
+            it.copy(
+                step = SetupStep.FAILED,
+                error = message,
+                problem = SetupProblem.find(console),
+                console = console,
+                statusLine = null,
+            )
         }
     }
 }
+
+/** Free space below which a setup is likely to run out. */
+private const val MIN_FREE_BYTES = 2L * 1024 * 1024 * 1024
 
 /** Why a session that is no longer running ended. Null while it is running or was stopped by the user. */
 internal fun describeSessionEnd(state: SessionState): String? = when (state) {
