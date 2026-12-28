@@ -77,7 +77,7 @@
     <string name="help_touch_title">Touch and mouse</string>
     <string name="help_touch_body">The button under the desktop switches between two styles.\n\nTouch (tap where you want to click):\n• Tap: left click\n• Double tap: double click\n• Long press: right click\n• Double tap, then drag: drag things\n• Pinch: zoom in and out\n• Drag one finger: move a zoomed picture, otherwise scroll\n• Drag two fingers: scroll\n• Tap two fingers: keyboard\n• Tap three fingers: middle click\n\nTouchpad: the same, but one finger moves the pointer and taps click where the pointer is.\n\nA USB or Bluetooth mouse works too.</string>
     <string name="help_keys_title">Keyboard and toolbar</string>
-    <string name="help_keys_body">Keyboard shows or hides the phone keyboard. Keys shows or hides the key bar.\n\nTap Ctrl, Alt, Shift or Super to use it for the next key only. Long press to keep it down (shown with a dot), and tap to let go.\n\nSwipe the key bar sideways for more keys. Hold a key to repeat it.\n\nThe box under the keys types or pastes a whole line.\n\nZoom changes how large everything is drawn.</string>
+    <string name="help_keys_body">The toolbar buttons, left to right: phone keyboard, key bar, touch or touchpad, size, full screen, menu, and stop.\n\nOn the key bar, tap Ctrl, Alt, Shift or Super to use it for the next key only. Long press to keep it down (shown with a dot), and tap to let go.\n\nSwipe the key bar sideways for more keys. Hold a key to repeat it.\n\nThe box under the keys types or pastes a whole line.</string>
     <string name="help_apps_title">Installing apps</string>
     <string name="help_apps_body">Open Terminal in the XFCE desktop and type, for example:\n\nDebian, Ubuntu: apt-get install -y mousepad\nArch: pacman -S mousepad\nAlpine: apk add mousepad\nFedora: dnf install mousepad\n\nOther names to try: mousepad (text editor), vlc (video), libreoffice (office).</string>
     <string name="help_files_title">Phone files</string>
@@ -94,4 +94,10 @@
     <string name="mode_touch">Touch</string>
     <string name="mode_touchpad">Touchpad</string>
     <string name="menu">Menu</string>
+    <string name="zoom">Change size</string>
+    <string name="fullscreen">Full screen</string>
+    <string name="exit_fullscreen">Leave full screen</string>
+    <string name="stop_desktop_title">Stop the desktop?</string>
+    <string name="stop_desktop_detail">Unsaved work in Linux will be lost.</string>
+    <string name="setup_cancel_short">Cancel</string>
 </resources>

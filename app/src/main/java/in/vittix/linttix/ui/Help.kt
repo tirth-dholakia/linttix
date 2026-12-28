@@ -44,13 +44,14 @@ private val TOPICS = listOf(
 fun HelpButton() {
     var shown by rememberSaveable { mutableStateOf(false) }
     TextButton(onClick = { shown = true }) { Text(stringResource(R.string.help)) }
-    if (shown) {
-        Dialog(
-            onDismissRequest = { shown = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-        ) {
-            HelpGuide(onClose = { shown = false })
-        }
+    if (shown) HelpDialog(onClose = { shown = false })
+}
+
+/** The user guide, over the whole screen. */
+@Composable
+fun HelpDialog(onClose: () -> Unit) {
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        HelpGuide(onClose = onClose)
     }
 }
 

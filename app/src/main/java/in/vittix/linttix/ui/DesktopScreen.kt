@@ -1,5 +1,6 @@
 package `in`.vittix.linttix.ui
 
+import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -13,23 +14,26 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,10 +43,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.termux.x11.LorieView
 import com.termux.x11.XlorieServer
@@ -119,6 +129,10 @@ fun DesktopScreen(
     var directTouch by remember { mutableStateOf(settings.readDirectTouch()) }
     LaunchedEffect(lorieView, displayScale) { lorieView?.setDisplayScale(displayScale) }
 
+    var fullscreen by rememberSaveable { mutableStateOf(false) }
+    Immersive(fullscreen)
+    BackHandler(enabled = fullscreen) { fullscreen = false }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -131,6 +145,14 @@ fun DesktopScreen(
                 .weight(1f),
         ) {
             DesktopView(directTouch, onLorieView = { lorieView = it })
+            if (fullscreen) {
+                FilledTonalIconButton(
+                    onClick = { fullscreen = false },
+                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).alpha(0.6f),
+                ) {
+                    Icon(ToolbarIcons.ExitFullscreen, stringResource(R.string.exit_fullscreen))
+                }
+            }
             val endedMessage = desktopEndedMessage(state, request)
             if (endedMessage != null) {
                 MessageOverlay(
@@ -142,23 +164,45 @@ fun DesktopScreen(
                 )
             }
         }
-        Toolbar(
-            view = lorieView,
-            directTouch = directTouch,
-            onToggleTouch = {
-                directTouch = !directTouch
-                settings.setDirectTouch(directTouch)
-            },
-            displayScale = displayScale,
-            onNextScale = {
-                val scales = Settings.DISPLAY_SCALES
-                displayScale = scales[(scales.indexOf(displayScale) + 1) % scales.size]
-                settings.setDisplayScale(displayScale)
-            },
-            onStart = ::start,
-            onOpenTerminal = onOpenTerminal,
-            onOpenSetup = onOpenSetup,
-        )
+        if (!fullscreen) {
+            Toolbar(
+                view = lorieView,
+                directTouch = directTouch,
+                onToggleTouch = {
+                    directTouch = !directTouch
+                    settings.setDirectTouch(directTouch)
+                },
+                displayScale = displayScale,
+                onNextScale = {
+                    val scales = Settings.DISPLAY_SCALES
+                    displayScale = scales[(scales.indexOf(displayScale) + 1) % scales.size]
+                    settings.setDisplayScale(displayScale)
+                },
+                onFullscreen = { fullscreen = true },
+                onStart = ::start,
+                onStop = {
+                    service?.stopSession()
+                    onOpenTerminal()
+                },
+                onOpenTerminal = onOpenTerminal,
+                onOpenSetup = onOpenSetup,
+            )
+        }
+    }
+}
+
+/** Hides the status and navigation bars for as long as [enabled]. */
+@Composable
+private fun Immersive(enabled: Boolean) {
+    val view = LocalView.current
+    DisposableEffect(view, enabled) {
+        val window = (view.context as? Activity)?.window
+        val bars = window?.let { WindowCompat.getInsetsController(it, view) }
+        if (enabled && bars != null) {
+            bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose { if (enabled) bars?.show(WindowInsetsCompat.Type.systemBars()) }
     }
 }
 
@@ -202,7 +246,7 @@ private fun DesktopView(directTouch: Boolean, onLorieView: (LorieView) -> Unit) 
     )
 }
 
-/** The key bar, and under it what acts on the desktop as a whole. */
+/** The key bar, and under it the floating toolbar. */
 @Composable
 private fun Toolbar(
     view: LorieView?,
@@ -210,15 +254,18 @@ private fun Toolbar(
     onToggleTouch: () -> Unit,
     displayScale: Int,
     onNextScale: () -> Unit,
+    onFullscreen: () -> Unit,
     onStart: () -> Unit,
+    onStop: () -> Unit,
     onOpenTerminal: () -> Unit,
     onOpenSetup: () -> Unit,
 ) {
     var keysShown by rememberSaveable { mutableStateOf(true) }
-    var menuShown by remember { mutableStateOf(false) }
+    var confirmStop by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val settings = remember(context) { Settings(context) }
     var legacyDrawing by remember { mutableStateOf(settings.readLegacyDrawing()) }
+    val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
     // The X server cannot be restarted inside a running process.
     fun toggleLegacyDrawing() {
@@ -229,53 +276,50 @@ private fun Toolbar(
         }
     }
 
-    Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
-            if (keysShown) KeyBar(view)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TextButton(onClick = { view?.toggleKeyboardVisible() }) { Text(stringResource(R.string.key_keyboard)) }
-                FilterChip(
-                    selected = keysShown,
-                    onClick = { keysShown = !keysShown },
-                    label = { Text(stringResource(R.string.key_bar)) },
-                )
-                FilterChip(
-                    selected = false,
-                    onClick = onToggleTouch,
-                    label = { Text(stringResource(if (directTouch) R.string.mode_touch else R.string.mode_touchpad)) },
-                )
-                FilterChip(
-                    selected = false,
-                    onClick = onNextScale,
-                    label = { Text(stringResource(R.string.display_scale, displayScale)) },
-                )
-                Box {
-                    TextButton(onClick = { menuShown = true }) { Text(stringResource(R.string.menu)) }
-                    DropdownMenu(expanded = menuShown, onDismissRequest = { menuShown = false }) {
-                        fun entry(action: () -> Unit) = {
-                            menuShown = false
-                            action()
-                        }
-                        DropdownMenuItem(text = { Text(stringResource(R.string.restart_desktop)) }, onClick = entry(onStart))
-                        DropdownMenuItem(text = { Text(stringResource(R.string.view_log)) }, onClick = entry(onOpenTerminal))
-                        DropdownMenuItem(text = { Text(stringResource(R.string.setup_title)) }, onClick = entry(onOpenSetup))
-                        DropdownMenuItem(
-                            text = { Text((if (legacyDrawing) "✓ " else "") + stringResource(R.string.legacy_drawing)) },
-                            onClick = entry(::toggleLegacyDrawing),
-                        )
-                    }
-                }
-                HelpButton()
-                Text(distroName(), style = MaterialTheme.typography.labelLarge)
-            }
-        }
+    Column(Modifier.fillMaxWidth().navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (keysShown) Surface(color = MaterialTheme.colorScheme.surfaceVariant) { KeyBar(view) }
+        DesktopToolbar(
+            keyboardVisible = keyboardVisible,
+            keysVisible = keysShown,
+            directTouch = directTouch,
+            systemName = distroName(),
+            menu = listOf(
+                MenuAction(stringResource(R.string.restart_desktop), onStart),
+                MenuAction(stringResource(R.string.view_log), onOpenTerminal),
+                MenuAction(stringResource(R.string.setup_title), onOpenSetup),
+                MenuAction((if (legacyDrawing) "✓ " else "") + stringResource(R.string.legacy_drawing), ::toggleLegacyDrawing),
+            ),
+            onKeyboard = { view?.toggleKeyboardVisible() },
+            onKeys = { keysShown = !keysShown },
+            onTouchStyle = {
+                Toast.makeText(context, if (directTouch) R.string.mode_touchpad else R.string.mode_touch, Toast.LENGTH_SHORT).show()
+                onToggleTouch()
+            },
+            onZoom = {
+                onNextScale()
+                // The new size is not known here until the next composition.
+                val scales = Settings.DISPLAY_SCALES
+                val next = scales[(scales.indexOf(displayScale) + 1) % scales.size]
+                Toast.makeText(context, context.getString(R.string.display_scale, next), Toast.LENGTH_SHORT).show()
+            },
+            onFullscreen = onFullscreen,
+            onStop = { confirmStop = true },
+            modifier = Modifier.padding(4.dp),
+        )
+    }
+    if (confirmStop) {
+        AlertDialog(
+            onDismissRequest = { confirmStop = false },
+            title = { Text(stringResource(R.string.stop_desktop_title)) },
+            text = { Text(stringResource(R.string.stop_desktop_detail)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmStop = false
+                    onStop()
+                }) { Text(stringResource(R.string.stop)) }
+            },
+            dismissButton = { TextButton(onClick = { confirmStop = false }) { Text(stringResource(R.string.setup_cancel_short)) } },
+        )
     }
 }
 
